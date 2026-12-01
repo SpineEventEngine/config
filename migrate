@@ -54,8 +54,9 @@ fi
 # touched (no partial migration). The content is NOT copied — it is a floating
 # submodule at `.agents/shared` exposed via symlinks. The script is idempotent: it
 # bootstraps a new consumer, converts one with the old copied files, or floats an
-# existing one to `agents@master`. Repo-local `.agents/memory` and `.agents/tasks`
-# are left untouched (no `rm -rf .agents`).
+# existing one to `agents@master`. Repo-local `.agents/tasks` and the memory
+# entries under `.agents/memory` are left untouched (no `rm -rf .agents`); only
+# the memory README is refreshed, further below.
 # ---------------------------------------------------------------------------
 
 # Pass the canonical remote explicitly. `adopt-shared-agents` honours an
@@ -164,6 +165,16 @@ cp AGENTS.md ..
 
 echo "Updating \`CLAUDE.md\`"
 cp CLAUDE.md ..
+
+echo "Updating the team-memory protocol (\`.agents/memory/README.md\`)"
+# The README is the protocol for the memory, not memory itself: its write rules
+# are shared, and `AGENTS.md` sends agents to it for them. Consumers got it once,
+# from the `cp -R .agents ..` this script no longer runs, and kept that copy
+# while the rules moved on. So it is refreshed on every pull, like `AGENTS.md`.
+# Only the README: `MEMORY.md` and the memory files are the consumer's own, and
+# config's copies hold config's memories.
+mkdir -p ../.agents/memory
+cp .agents/memory/README.md ../.agents/memory/README.md
 
 echo "Updating \`init-submodules\`"
 # A plain tracked file at the consumer ROOT — deliberately NOT inside a submodule

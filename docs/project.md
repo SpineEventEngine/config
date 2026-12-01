@@ -22,8 +22,8 @@ What `pull`/`migrate` distribute to each consumer:
 - Gradle Wrapper, `gradle.properties`, `.idea/` settings, `.codecov.yml`,
   `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and the GitHub workflows under
   `.github-workflows/` (merged into `.github/workflows/`).
-- AI-agent configuration: `AGENTS.md`, `CLAUDE.md`, and the Claude/Junie/Codex
-  config files.
+- AI-agent configuration: `AGENTS.md`, `CLAUDE.md`, the team-memory protocol
+  (`.agents/memory/README.md`), and the Claude/Junie/Codex config files.
 
 Shared agent **skills, scripts, and guidelines** are *not* copied. They live in
 the [`SpineEventEngine/agents`][agents-repo] repository, mounted as a floating Git
@@ -36,7 +36,8 @@ submodule pointer, which `./config/pull` stages for the consumer. `config`
 itself consumes this submodule (it dogfoods the same setup).
 
 Per-repo content stays local and is never overwritten: `docs/project.md`,
-`.agents/memory/`, and `.agents/tasks/`.
+`.agents/tasks/`, and the memories under `.agents/memory/` (`MEMORY.md` and the
+memory files).
 
 Read [`.agents/guidelines/jvm-project.md`](../.agents/guidelines/jvm-project.md) for
 build stack, coding style, tests, and versioning.
