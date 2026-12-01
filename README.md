@@ -53,6 +53,8 @@ The `pull` script also wires up AI-agent configuration:
 
  * `AGENTS.md` and `CLAUDE.md` — copied entry points that direct any agent to
    `.agents/guidelines/_TOC.md`.
+ * `.agents/memory/README.md` — the team-memory protocol (layout, file format, and when
+   to commit a memory), replaced on every pull. The memories themselves are not.
  * Shared **skills, scripts, and guidelines are _not_ copied.** They live in the
    [`SpineEventEngine/agents`][agents-repo] repository, mounted as a floating Git submodule
    at `.agents/shared` (tracking `master`) and exposed through symlinks: `.agents/skills`,
@@ -69,7 +71,7 @@ The `pull` script also wires up AI-agent configuration:
  * `.junie/guidelines.md` — JetBrains Junie guidelines.
 
 Per-repo content is never overwritten: `docs/project.md` (linked from `.agents/project.md`),
-`.agents/memory/`, and `.agents/tasks/`.
+`.agents/tasks/`, and the memories under `.agents/memory/` — `MEMORY.md` and the memory files.
 
 The single source of truth for each workflow is its `SKILL.md` in the
 [`agents`][agents-repo] repository; the Claude slash commands

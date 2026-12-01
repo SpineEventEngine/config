@@ -80,7 +80,8 @@ remove_tracked ".claude/agents"
 # guideline files tracked flat under `.agents/` (e.g. `.agents/_TOC.md`,
 # `.agents/safety-rules.md`). They now come from the submodule via
 # `.agents/guidelines`, so remove the stale flat copies. `project.md` is handled
-# separately below; `memory/` and `tasks/` are repo-local and left untouched.
+# separately below; `memory/` and `tasks/` are repo-local and left untouched
+# (`migrate` refreshes only the protocol, `memory/README.md`).
 for stale in advanced-safety-rules.md coding-guidelines.md common-tasks.md \
              documentation-guidelines.md documentation-tasks.md jvm-project.md \
              project-structure-expectations.md quick-reference-card.md \
