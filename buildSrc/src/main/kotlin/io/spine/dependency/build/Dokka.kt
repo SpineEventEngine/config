@@ -23,7 +23,7 @@ object Dokka {
      * When changing the version, also change the version used in the
      * `buildSrc/build.gradle.kts`.
      */
-    const val version = "2.2.0"
+    const val version = "2.3.0"
 
     object GradlePlugin {
         const val id = "org.jetbrains.dokka"

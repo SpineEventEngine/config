@@ -115,7 +115,7 @@ val protobufPluginVersion = "0.10.1"
  * @see <a href="https://github.com/Kotlin/dokka/releases">
  *     Dokka Releases</a>
  */
-val dokkaVersion = "2.2.0"
+val dokkaVersion = "2.3.0"
 
 /**
  * The version of Detekt Gradle Plugin.
@@ -175,7 +175,7 @@ val junitVersion = "6.1.3"
  *
  * @see [io.spine.dependency.test.Kotest]
  */
-val kotestVersion = "6.2.5"
+val kotestVersion = "6.2.7"
 
 configurations.all {
     resolutionStrategy {
