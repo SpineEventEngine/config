@@ -148,6 +148,135 @@ for the network.
         scales with merges, and the merge that changes the dependencies
         re-seeds the cache.
 
+### Phase 1b — The publish job reads Central through a mirror  (`config`)
+
+**Opened 2026-12-09** on the trigger set under Phase 1: `core-jvm`'s
+`Publish` ([run 48407904843], attempt 1) failed in its first Gradle call,
+`:publicationState`. Configuring `:buildSrc` resolved `kotlin-stdlib`,
+`kotlin-gradle-plugin` and friends 2.4.21 for the `kotlin-dsl` plugin; the
+Plugin Portal redirected to `repo.maven.apache.org`, which answered `429`.
+The five attempts the step allows (5 + 10 + 20 + 40 s) were spent and Gradle
+disabled the repository. Attempt 2, on another runner, passed the step.
+
+Why the earlier measures did not cover it:
+
+- `publishing-reliability` hardened traffic to *our* registries: PUT retries,
+  `RemoteFile` reads, the `PublicationState` pre-check. Downloads from Central
+  are outside all of it.
+- `publishing.yml` runs `setup-gradle` with `cache-disabled: true` on purpose
+  (SLSA Build L3: a branch-wide GitHub cache could feed the build), so every
+  merge resolves the whole `buildSrc` classpath and the project graph from
+  Central cold. This is the one job where Phase 1's cache remedies are ruled
+  out by design.
+- Retries absorb a short throttle, not a per-egress block, which lasts hours
+  and is extended by further requests.
+
+Constraints any fix must respect:
+
+- **No credentials.** `:publicationState` runs before any secret is
+  decrypted, and `publish` has no `id-token: write`, so no OIDC / Workload
+  Identity Federation token either. The source must be readable anonymously.
+- **Same commit as the workflow.** The script may live in `config` and be
+  read from the consumer's `config` submodule: `migrate` pins `publish.yml`
+  to the very `config` commit it records as the submodule, and the job
+  already runs `./config/scripts/decrypt.sh` and the consumer's own build
+  scripts, which could declare any repository anyway. Inlining the script in
+  the workflow would add no protection.
+- **Central stays the fallback.** A mirror lags upstream; a version released
+  minutes ago must still resolve.
+
+#### Candidate sources
+
+- **Google's public Central mirror**,
+  `https://maven-central.storage-download.googleapis.com/maven2/`. No ops,
+  no cost, anonymous. Probed 2026-12-09: serves the three POMs that failed
+  above; `kotlin-stdlib` metadata `lastUpdated` 2026-12-02, so it lags by
+  days. Served by Google, so Sonatype's per-egress limits do not apply.
+- **Artifact Registry *remote* repository** (upstream Maven Central) in
+  `spine-event-engine`. Created once by a GCP admin; costs storage and
+  internet egress. Ours to control, caches on first fetch. Anonymous reads
+  need an `allUsers` reader grant, which lets anyone spend our egress
+  through it.
+- **Self-hosted Nexus/Artifactory** (Phase 5). A server to run (VM +
+  egress); superseded by the remote repository if we need our own.
+
+**Decided 2026-12-09 (Alexander):**
+
+- Google's mirror first: we already trust Google's services elsewhere.
+  Artifact Registry's remote repository stays the escalation path.
+- Install the script into `$GRADLE_USER_HOME/init.d/` rather than passing
+  `--init-script`; revisit if it proves awkward.
+- The build workflows adopt it too — any load taken off Central helps.
+
+#### Steps
+
+- [x] Write `scripts/central-mirror.init.gradle.kts`. It:
+  - adds the mirror *first* (`addFirst`) to `settings.pluginManagement
+    .repositories` in `settingsEvaluated` (keeping the implicit Plugin Portal
+    when the build declares none), to `dependencyResolutionManagement
+    .repositories` when the build declares any, and to
+    `buildscript.repositories` of every project in `beforeProject`; under
+    `PREFER_PROJECT` it adds the mirror to a project's `repositories` only
+    once the project has repositories of its own — any project repository
+    makes Gradle ignore the settings list, so a settings-only project would
+    otherwise be left with the mirror alone (found in review of config#856,
+    reproduced and fixed with a scratch build);
+  - excludes `io.spine*` groups from the mirror, as `standardToSpineSdk()`
+    already does for Central;
+  - does **not** exclude other plugin markers (the `io.spine` filter goes
+    by group, so it covers Spine markers): the Portal redirects a marker of
+    a plugin published to Central (`com.osacky.doctor`) to Central, so
+    excluding them left a Central request in the first verification run;
+  - leaves every repository the build declares in place as the fallback.
+    Known limit: the fallback is per module, not per file — Gradle fetches
+    a module's files from the repository that served its metadata, so a POM
+    on the mirror without its JAR fails resolution (review of config#856).
+  - covers settings plugins too: the mirror goes into the plugin
+    repositories in `beforeSettings`, with a provisional Portal standing in
+    for the implicit one; `settingsEvaluated` removes that Portal when the
+    build declares plugin repositories of its own. Verified 2026-12-10 with
+    scratch builds (declared, implicit, custom-only plugin repositories) and
+    a cold `config` `help` (489 mirror / 22 Portal / 0 Central; foojay
+    asked on the mirror first). Raised in review of config#856.
+- [x] Verify (2026-12-09, `config` itself, `./gradlew help` with a cold
+      `GRADLE_USER_HOME` holding only the script in `init.d/` and an empty
+      `-Dmaven.repo.local`, `--debug` to count requests):
+  - the script is applied to both `buildSrc` and the root build under
+    Gradle 9.9.3;
+  - 494 GETs went to the mirror, 24 to the Plugin Portal (Portal-only
+    plugins), **0** to `repo.maven.apache.org` (no redirect either);
+  - mirror misses (`404`, Portal-only plugin POMs) fell through to the next
+    repository, as intended;
+  - no local Spine checkout sets a `repositoriesMode`, so all use
+    `PREFER_PROJECT`; the script still handles the other modes.
+- [ ] Verify on CI: the first `Publish`, Ubuntu and Windows runs after a
+      consumer pulls this `config` (Windows exercises the `pwsh` step).
+      Not done locally: a full `core-jvm` `publishToMavenLocal` with Central
+      blackholed (needs `/etc/hosts`, i.e. `sudo`).
+- [x] Wire it into `publishing.yml`, the distributed `build-on-ubuntu.yml`,
+      `build-on-windows.yml`, `increment-guard.yml`, `publish-api-docs.yml`,
+      and `config`'s own `detekt-code-analysis.yml`: a step after
+      `setup-gradle` copies it from `./config/scripts/` (`./scripts/` in
+      `config`) into `$GRADLE_USER_HOME/init.d/`. The `-D` retry flags stay
+      for the residual Central traffic.
+- [ ] Confirm the mirror's sync policy, and that it is a maintained public
+      service, from Google's own documentation.
+- [x] Document for developers how to shield a local machine during a block:
+      pass the script to the build with `--init-script` (the script's KDoc
+      says so). Not `~/.gradle/init.d/`: there it would apply to every
+      Gradle build on the machine, sending the coordinates of other
+      projects' private modules to Google (only `io.spine*` is excluded).
+      Corrected 2026-12-10; the first wording suggested `init.d`.
+- [ ] Record the Phase 3 tension: `standardToSpineSdk()` deliberately puts
+      Central *first*, while Phase 3 proposes it last. The mirror sidesteps
+      that question for CI; settle Phase 3 separately.
+
+#### Re-open / escalate when
+
+- a `Publish` run fails on a `404`/`5xx` from the mirror itself, or on a
+  version the mirror lacks while Central is blocked → create the Artifact
+  Registry remote repository and swap the URL in the init script.
+
 ### Phase 2 — Shared offline stub fixture  (`tool-base`)
 
 **On hold (2026-08-21) — upstream fix in flight.** The root cause is now
@@ -255,6 +384,8 @@ in TestKit anyway.
    run (verify with `--offline`, or by watching the runner's egress).
 3. CI green on a runner whose Gradle cache is cold, without Central
    serving the `buildSrc` bootstrap.
+4. A consumer's `Publish` job completes with `repo.maven.apache.org`
+   unreachable (Phase 1b).
 
 ## Diagnostics — is it us?
 
@@ -288,7 +419,13 @@ incident. Then **stop making requests** from that machine and wait.
   rollout put on hold** pending the PR's fate — see the note under
   Phase 2 for the hold and resume conditions.
 
+- 2026-12-09 — re-opened on a CI failure: `core-jvm`'s `Publish` got `429`
+  from Central while configuring `:buildSrc` in a job that runs without a
+  cache by design. Drafted Phase 1b (a public Central mirror injected by
+  `publishing.yml`); an Artifact Registry remote repository is the fallback.
+
 [faq]: https://central.sonatype.org/faq/429-error/
+[run 48407904843]: https://github.com/SpineEventEngine/core-jvm/actions/runs/48407904843
 [core-jvm-compiler#111]: https://github.com/SpineEventEngine/core-jvm-compiler/pull/111
 [gradle/gradle#37880]: https://github.com/gradle/gradle/issues/37880
 [gradle/gradle#38915]: https://github.com/gradle/gradle/issues/38915
