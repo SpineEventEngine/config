@@ -255,9 +255,12 @@ Constraints any fix must respect:
       for the residual Central traffic.
 - [ ] Confirm the mirror's sync policy, and that it is a maintained public
       service, from Google's own documentation.
-- [x] Document for developers that the same init script in
-      `~/.gradle/init.d/` shields a local machine during a block (the
-      script's KDoc says so).
+- [x] Document for developers how to shield a local machine during a block:
+      pass the script to the build with `--init-script` (the script's KDoc
+      says so). Not `~/.gradle/init.d/`: there it would apply to every
+      Gradle build on the machine, sending the coordinates of other
+      projects' private modules to Google (only `io.spine*` is excluded).
+      Corrected 2026-12-10; the first wording suggested `init.d`.
 - [ ] Record the Phase 3 tension: `standardToSpineSdk()` deliberately puts
       Central *first*, while Phase 3 proposes it last. The mirror sidesteps
       that question for CI; settle Phase 3 separately.

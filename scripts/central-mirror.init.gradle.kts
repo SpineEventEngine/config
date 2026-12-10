@@ -27,8 +27,21 @@ import org.gradle.api.logging.Logging
  * after it: an artifact the mirror lacks resolves from Central as before.
  *
  * The CI workflows copy this script into `$GRADLE_USER_HOME/init.d/`, where Gradle
- * applies it to every build of the tree, `buildSrc` included. A developer can do
- * the same to shield a machine that Central has blocked.
+ * applies it to every build of the tree, `buildSrc` included. A runner exists for
+ * that one build, so nothing else is affected.
+ *
+ * On a developer machine, pass it to a single build instead, e.g. while Central
+ * blocks the machine:
+ *
+ * ```bash
+ * ./gradlew build --init-script config/scripts/central-mirror.init.gradle.kts
+ * ```
+ *
+ * Do not put it into `~/.gradle/init.d/` there. It would then apply to every Gradle
+ * build on the machine, including those of other projects. Only `io.spine` modules
+ * are kept from the mirror, so the build of another project would send Google the
+ * coordinates of its private modules, and read Central's artifacts from the mirror
+ * without having asked for it.
  */
 val mirrorName = "GoogleMavenCentralMirror"
 
