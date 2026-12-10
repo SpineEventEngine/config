@@ -215,8 +215,12 @@ Constraints any fix must respect:
     .repositories` in `settingsEvaluated` (keeping the implicit Plugin Portal
     when the build declares none), to `dependencyResolutionManagement
     .repositories` when the build declares any, and to
-    `buildscript.repositories` and — when the repositories mode is
-    `PREFER_PROJECT` — `repositories` of every project in `beforeProject`;
+    `buildscript.repositories` of every project in `beforeProject`; under
+    `PREFER_PROJECT` it adds the mirror to a project's `repositories` only
+    once the project has repositories of its own — any project repository
+    makes Gradle ignore the settings list, so a settings-only project would
+    otherwise be left with the mirror alone (found in review of config#856,
+    reproduced and fixed with a scratch build);
   - excludes `io.spine*` groups from the mirror, as `standardToSpineSdk()`
     already does for Central;
   - does **not** exclude plugin markers: the Portal redirects a marker of a

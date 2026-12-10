@@ -95,6 +95,31 @@ settingsEvaluated {
 beforeProject {
     buildscript.repositories.prependMirror()
     if (projectRepositoriesAllowed) {
+        prependMirrorOnceProjectDeclaresRepositories()
+    }
+}
+
+/**
+ * Adds the mirror to the project repositories, but only once the project has
+ * repositories of its own.
+ *
+ * A project that declares any repository makes Gradle ignore the settings
+ * repositories for it. Adding the mirror to a project that declares none would
+ * leave the mirror as its only repository, cutting it off from the fallbacks and
+ * the Spine repositories in the settings list, which has the mirror already.
+ *
+ * Repositories an `allprojects` block of a parent added are there by now; the
+ * project's own build script adds its repositories later, so the first of those
+ * brings the mirror in.
+ */
+fun Project.prependMirrorOnceProjectDeclaresRepositories() {
+    if (repositories.isNotEmpty()) {
         repositories.prependMirror()
+        return
+    }
+    repositories.whenObjectAdded {
+        if (name != mirrorName) {
+            repositories.prependMirror()
+        }
     }
 }
