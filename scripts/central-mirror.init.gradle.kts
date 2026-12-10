@@ -24,7 +24,12 @@ import org.gradle.api.logging.Logging
  * GitHub's hosted runners among them, for hours at a time. Retrying makes a block
  * longer. The mirror is served by Google and is not subject to those limits.
  * It lags Central by days, so the repositories the build declares stay in place
- * after it: an artifact the mirror lacks resolves from Central as before.
+ * after it: a module the mirror does not have yet resolves from them as before.
+ *
+ * That fallback works per module, not per file. Gradle downloads the files of a module
+ * from the repository that served its metadata, so a module whose POM the mirror has
+ * but whose JAR it lacks fails to resolve, even if Central has the JAR. Such a gap
+ * should be rare and brief; a re-run gets past it once the mirror has the file.
  *
  * The CI workflows copy this script into `$GRADLE_USER_HOME/init.d/`, where Gradle
  * applies it to every build of the tree, `buildSrc` included. A runner exists for
@@ -59,12 +64,19 @@ val mirrorLogger = Logging.getLogger("central-mirror")
 var projectRepositoriesAllowed = true
 
 /**
+ * The name of the Gradle Plugin Portal added to the plugin repositories in `beforeSettings`.
+ */
+val provisionalPortalName = "GradlePluginPortalBehindMirror"
+
+/**
  * Adds the mirror as the first repository, unless it is already there.
  *
- * The mirror is not asked for Spine modules, which only the Spine repositories
- * serve, so a request answered by `404` is saved for each.
+ * The mirror is not asked for modules of the `io.spine` groups, which only the Spine
+ * repositories serve, so a request answered by `404` is saved for each. The filter
+ * goes by group alone, so it covers the plugin markers of Spine plugins too, whose
+ * group is the plugin ID.
  *
- * Plugin markers are not excluded, although most of them live on the Gradle
+ * Other plugin markers are asked for, although most of them live on the Gradle
  * Plugin Portal only. The Portal answers for a plugin published to Central,
  * such as `com.osacky.doctor`, with a redirect to Central, which a block then
  * fails. The mirror serves such a marker instead, at the cost of a `404` for
@@ -85,12 +97,35 @@ fun RepositoryHandler.prependMirror() {
     addFirst(mirror)
 }
 
+/**
+ * Puts the mirror in the plugin repositories before the settings script runs.
+ *
+ * Gradle resolves the plugins of a `plugins {}` block in a settings script while
+ * that script runs, so the mirror has to be in place before it. It cannot come alone:
+ * Gradle stands for an empty list with the Gradle Plugin Portal, and a list holding
+ * only the mirror would drop the Portal. So a Portal goes in after the mirror, for
+ * the time the settings script runs. Repositories the script declares follow both.
+ *
+ * If the script declares plugin repositories, `settingsEvaluated` removes that Portal
+ * again, so the plugins of projects resolve from the repositories the build chose.
+ * Its settings plugins may still have come from the Portal, even if the build left
+ * the Portal out.
+ */
+beforeSettings {
+    val plugins = pluginManagement.repositories
+    plugins.prependMirror()
+    plugins.gradlePluginPortal {
+        name = provisionalPortalName
+    }
+}
+
 settingsEvaluated {
     val plugins = pluginManagement.repositories
-    if (plugins.isEmpty()) {
-        // An empty list stands for the Gradle Plugin Portal. Adding the mirror
-        // alone would drop it, so it is declared explicitly.
-        plugins.gradlePluginPortal()
+    val declaresPluginRepositories =
+        plugins.any { it.name != mirrorName && it.name != provisionalPortalName }
+    if (declaresPluginRepositories) {
+        // The build chose its plugin repositories: keep the Portal only if it did.
+        plugins.removeIf { it.name == provisionalPortalName }
     }
     plugins.prependMirror()
 

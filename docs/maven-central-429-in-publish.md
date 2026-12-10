@@ -404,9 +404,12 @@ fun RepositoryHandler.prependMirror() {
     addFirst(mirror)
 }
 
+beforeSettings {
+    pluginManagement.repositories.prependMirror()           // → settings and buildSrc plugins
+    pluginManagement.repositories.gradlePluginPortal { … }  // stands in for the implicit Portal
+}
 settingsEvaluated {
-    pluginManagement.repositories.prependMirror()           // → buildSrc's plugins
-    …
+    …                                    // drop that Portal if the build declares its own
 }
 beforeProject {
     buildscript.repositories.prependMirror()
@@ -419,8 +422,9 @@ repository, the mirror, so Gradle never asks the Portal and never follows
 the redirect to Central. The mirror is not subject to Sonatype's limits.
 
 Measured in the same cold `./gradlew help` run on `config`: **0 requests
-to `repo.maven.apache.org`**, ≈ 494 to the mirror, ≈ 24 to the Portal
-(plugin markers the mirror doesn't carry).
+to `repo.maven.apache.org`**, ≈ 490 to the mirror, ≈ 22 to the Portal
+(plugins the mirror doesn't carry). The `foojay` resolver, a plugin of
+`buildSrc/settings.gradle.kts`, is looked up on the mirror first as well.
 
 This doesn't touch the SLSA reasoning behind `cache-disabled: true`. The
 script is a file from the pinned `config` commit, not something restored
@@ -459,10 +463,11 @@ both `config` and `buildSrc`. The script's KDoc gives the same advice.
 
 ### What it doesn't cover yet
 
-- A `plugins {}` block **in a settings file** (such as the `foojay`
-  resolver in `buildSrc/settings.gradle.kts`) is resolved before
-  `settingsEvaluated` runs, so it still goes to the Portal and possibly
-  to Central. That is a handful of requests, not hundreds.
+- The fallback to the declared repositories works per module, not per
+  file. Gradle downloads a module's files from the repository that served
+  its metadata, so a module whose POM the mirror has but whose JAR it
+  lacks fails to resolve, even if Central has the JAR. Such a gap should
+  be rare and brief; a re-run gets past it once the mirror has the file.
 - It needs to be confirmed on CI: the first Publish, Ubuntu and Windows
   runs after the merge should show no `repo.maven.apache.org` requests.
 

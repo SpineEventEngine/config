@@ -223,15 +223,21 @@ Constraints any fix must respect:
     reproduced and fixed with a scratch build);
   - excludes `io.spine*` groups from the mirror, as `standardToSpineSdk()`
     already does for Central;
-  - does **not** exclude plugin markers: the Portal redirects a marker of a
-    plugin published to Central (`com.osacky.doctor`) to Central, so
+  - does **not** exclude other plugin markers (the `io.spine` filter goes
+    by group, so it covers Spine markers): the Portal redirects a marker of
+    a plugin published to Central (`com.osacky.doctor`) to Central, so
     excluding them left a Central request in the first verification run;
   - leaves every repository the build declares in place as the fallback.
-  - Known limit: settings plugins (a `plugins {}` block in
-    `settings.gradle.kts`, such as foojay) resolve before
-    `settingsEvaluated`, so they bypass the mirror. Today they are
-    Portal-hosted; moving the hook to `beforeSettings` would lose the
-    implicit Portal when a build declares no plugin repositories.
+    Known limit: the fallback is per module, not per file — Gradle fetches
+    a module's files from the repository that served its metadata, so a POM
+    on the mirror without its JAR fails resolution (review of config#856).
+  - covers settings plugins too: the mirror goes into the plugin
+    repositories in `beforeSettings`, with a provisional Portal standing in
+    for the implicit one; `settingsEvaluated` removes that Portal when the
+    build declares plugin repositories of its own. Verified 2026-12-10 with
+    scratch builds (declared, implicit, custom-only plugin repositories) and
+    a cold `config` `help` (489 mirror / 22 Portal / 0 Central; foojay
+    asked on the mirror first). Raised in review of config#856.
 - [x] Verify (2026-12-09, `config` itself, `./gradlew help` with a cold
       `GRADLE_USER_HOME` holding only the script in `init.d/` and an empty
       `-Dmaven.repo.local`, `--debug` to count requests):
