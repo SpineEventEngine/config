@@ -19,6 +19,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # The same mirror as in `.github-workflows/build-on-ubuntu.yml`; see the
+      # comment there. In `config` itself the script is not under `./config/`.
+      - name: Read Maven Central through a mirror
+        shell: bash
+        run: |
+          init_d="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_d"
+          cp ./scripts/central-mirror.init.gradle.kts "$init_d/"
+
       - name: Run analysis
         shell: bash
         run: ./gradlew detekt --stacktrace

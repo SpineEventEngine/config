@@ -92,10 +92,24 @@ jobs:
           distribution: zulu
 
       # No cache, see the top of the file. The cost is a cold dependency
-      # download once per merge to `master`.
+      # download once per merge to `master`, which the next step moves off
+      # Maven Central.
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-disabled: true
+
+      # Maven Central blocks the runner addresses that request the most, for
+      # hours, and this job's cold download is among those requests. The init
+      # script puts Google's mirror of Central ahead of every repository the
+      # build declares, `buildSrc` included; Central stays as the fallback for
+      # what the mirror does not have yet. The script comes from the `config`
+      # submodule, which `migrate` pins to the commit of this very workflow.
+      - name: Read Maven Central through a mirror
+        shell: bash
+        run: |
+          init_d="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_d"
+          cp ./config/scripts/central-mirror.init.gradle.kts "$init_d/"
 
       # Asks the registries whether the version is already published, before anything
       # is built. `publicationState` (see `PublicationState.kt`) looks for the files of
@@ -130,7 +144,9 @@ jobs:
       # that the check runs finds none of them on disk.
       #
       # The Gradle User Home cache is disabled, so this invocation resolves
-      # the `buildSrc` classpath cold. Gradle retries a `429` inside
+      # the `buildSrc` classpath cold, from the mirror set up above, and from
+      # Central only what the mirror lacks. The retries below cover that rest:
+      # they absorb a short throttle, not a block. Gradle retries a `429` inside
       # `ErrorHandlingModuleComponentRepository`. Once the attempts are spent,
       # it disables the repository. The default is three attempts, waiting 1
       # and 2 seconds: `org.gradle.internal.repository.max.tentatives` and
