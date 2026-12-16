@@ -224,6 +224,14 @@ jobs:
         # published next to each artifact (`*.spdx.json`) is such a producer: the SBOM
         # records when it was written. It is attested like any other published file.
         #
+        # `--continue` lets the remaining uploads finish when one of them fails, so that
+        # a single rejected file leaves a single gap. The run still fails: a version with
+        # a gap in any repository is replaced by the next one. The flag cannot upload part
+        # of a version that does not build, or lacks the credentials for a repository:
+        # every upload to Maven waits for all modules of `spinePublishing` to be built, and
+        # for all credentials to be checked (see `requireBeforeUploads` in
+        # `PublishingExts.kt`).
+        #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat
         #    the resolution budget the state check passes. This invocation
@@ -234,8 +242,10 @@ jobs:
         #    a `429`, a `5xx` or a network error, waiting 1 and 2 seconds between them,
         #    too briefly to outlast the throttling of the registry. Five attempts starting
         #    at 5 seconds wait 5 + 10 + 20 + 40 seconds between them, 75 seconds in all.
-        #    The cost: a retry of a PUT that the registry stored, but whose response was
-        #    lost, fails with a `400`, since the file already exists.
+        #    The cost: a retry of a PUT that the registry stored, at least in part, but
+        #    whose response was lost, fails as an overwrite: with a `400` at Artifact
+        #    Registry, and a `409` at GitHub Packages. Gradle logs the first failure at
+        #    the `info` level only, so the log of the run shows just the `400` or the `409`.
         #  - `publish.checksums.insecure` skips the `.sha256` and `.sha512` files
         #    uploaded next to each artifact. Neither Gradle nor Maven reads them when
         #    resolving, and a failure to upload them only logs a misleading "doesn't
@@ -247,7 +257,7 @@ jobs:
         # `ErrorHandlingModuleComponentRepository` reads the `repository` pair.
         # `NetworkOperationBackOffAndRetry` reads the `retry` pair.
         run: >-
-          ./gradlew publish publicationChecksums -x test --stacktrace
+          ./gradlew publish publicationChecksums -x test --continue --stacktrace
           -Dorg.gradle.internal.repository.max.tentatives=5
           -Dorg.gradle.internal.repository.initial.backoff=5000
           -Dorg.gradle.internal.network.retry.max.attempts=5
@@ -264,41 +274,79 @@ jobs:
       # step, before any upload. The artifacts are safe, as the registries reject the
       # overwrite, but the fix needs a human/agent, so make the failure loud and
       # actionable instead of a quiet red run.
+      #
+      # `publicationState` leaves `report.txt` only for such a version. Without the file,
+      # the check itself has failed.
       - name: Report a version that cannot be published
         if: failure() && steps.state.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error title=Publication state check failed::Checking the published state of the version failed on the base branch. Read the ':publicationState' output."
-          echo "If the task reports the version as partially published, as published"
-          echo "from another commit, or as published from a commit that cannot be"
-          echo "determined, the version is taken and immutable:"
-          echo "  1. Bump 'version.gradle.kts' on the base branch to the next free version."
-          echo "  2. Merge the bump: the run of that merge publishes the new version."
-          echo "Stale duplicate bumps are normally caught before merge by 'revalidate-versions.yml'."
-          echo "If every gap is in GitHub Packages and the commit is an old one, GitHub"
-          echo "Packages pruned the version, and there is nothing to fix."
-          echo
-          echo "If the check could not reach a registry instead, nothing has been"
-          echo "uploaded: re-run this 'Publish' workflow. A registry that refuses the"
-          echo "request ('401' or '403') needs credentials the check does not have:"
-          echo "it reads Artifact Registry anonymously, and GitHub Packages with"
-          echo "'GITHUB_TOKEN'."
+          report=build/publication/report.txt
+          if [ -s "$report" ]; then
+            echo "::error title=Version cannot be published::The version is taken and immutable. See the job summary for the details."
+            {
+              echo "### The version cannot be published"
+              echo
+              echo '```'
+              cat "$report"
+              echo '```'
+              echo
+              echo "Stale duplicate bumps are normally caught before merge by \`revalidate-versions.yml\`."
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error title=Publication state check failed::The published state of the version is unknown, and nothing has been uploaded. Read the ':publicationState' output."
+            echo "If the check could not reach a registry, re-run this 'Publish' workflow."
+            echo "A registry that refuses the request ('401' or '403') needs credentials"
+            echo "the check does not have: it reads Artifact Registry anonymously, and"
+            echo "GitHub Packages with 'GITHUB_TOKEN'."
+          fi
 
+      # Asks the registries what the failed publication has left there, as the response
+      # depends on it: nothing uploaded means that the same version can be published by
+      # a re-run, and a gap means that it never can.
+      #
+      # The files of the earlier check are removed first. If Gradle fails before it starts
+      # the task, the answer must not come from the state before the upload.
       - name: Report a failed publication
         if: failure() && steps.publish.outcome == 'failure'
         shell: bash
         run: |
-          echo "::error title=Publish failed::Publishing to Maven, or computing the attestation manifest, failed on the base branch. Read the Gradle output to see which task failed - the two need different responses."
-          echo "If ':publish' failed, re-run this 'Publish' workflow. Its first check"
-          echo "tells whether the version can still be published: if the failed run"
-          echo "uploaded part of it, the check fails, and the version needs a bump in"
-          echo "'version.gradle.kts' on the base branch."
-          echo
-          echo "If ':publicationChecksums' failed instead, the artifacts are published"
-          echo "and intact, and only their attestation is missing. Do NOT bump the"
-          echo "version for this. A re-run ends green without attesting, since the"
-          echo "version has already been published from this commit. Fix the manifest"
-          echo "failure and publish the next version to attest it."
+          state_file=build/publication/state.txt
+          report=build/publication/report.txt
+          rm -f "$state_file" "$report"
+          ./gradlew :publicationState \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000 || true
+          state=$(cat "$state_file" 2>/dev/null || true)
+          if [ -s "$report" ]; then
+            title="Version published in part"
+            advice="Do not re-run this workflow: the version cannot be completed. Bump 'version.gradle.kts' on the base branch, and the run of that merge publishes the new version."
+          elif [ "$state" = unpublished ]; then
+            title="Nothing published"
+            advice="No file of the version has been uploaded to a Maven repository. Fix the cause of the failure, if it is in the build, or re-run this workflow. If the re-run fails on an upload too, bump the version in 'version.gradle.kts'."
+          elif [ "$state" = published ]; then
+            title="Published, but the run failed"
+            advice="The version is complete in every Maven repository, so it needs no bump, but it is not attested. Another task has failed, such as an npm or a Gradle Plugin Portal upload. A re-run ends green without running that task or attesting the version."
+          else
+            title="Publication state unknown"
+            advice="The state of the version could not be checked after the failure. Re-run this workflow: its first check tells whether the version can still be published."
+          fi
+          echo "::error title=$title::$advice"
+          {
+            echo "### $title"
+            echo
+            echo "$advice"
+            if [ -s "$report" ]; then
+              echo
+              echo '```'
+              cat "$report"
+              echo '```'
+            fi
+            echo
+            echo "The output of the 'Publish artifacts to Maven' step tells which tasks failed."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # The manifest leaves this job as an output rather than through the
       # artifact store, see the top of the file. `awk 1` terminates the last
