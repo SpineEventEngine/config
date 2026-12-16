@@ -43,4 +43,4 @@ to do about it.
   the credentials check. `:buildSrc:build detekt` green, 333 tests. The state check
   named the 7 missing files of the real `.1061`; dry runs of `publish` in `compiler`,
   `core-jvm-compiler`, `tool-base`, and `logging` put every upload after the checks.
-- npm publishing (`publishJs`) does not wait for these checks. No consumer uses it.
+- npm publishing (`publishJs`) does not wait for these checks. No consumer is known to use it.

@@ -228,9 +228,9 @@ jobs:
         # a single rejected file leaves a single gap. The run still fails: a version with
         # a gap in any repository is replaced by the next one. The flag cannot upload part
         # of a version that does not build, or lacks the credentials for a repository:
-        # every upload to Maven waits for all modules of `spinePublishing` to be built, and
-        # for all credentials to be checked (see `requireBeforeUploads` in
-        # `PublishingExts.kt`).
+        # every upload, to Maven or to the Gradle Plugin Portal, waits for all modules of
+        # `spinePublishing` to be built, and for all credentials to be checked (see
+        # `requireBeforeUploads` in `PublishingExts.kt`).
         #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat
@@ -283,7 +283,7 @@ jobs:
         run: |
           report=build/publication/report.txt
           if [ -s "$report" ]; then
-            echo "::error title=Version cannot be published::The version is taken and immutable. See the job summary for the details."
+            echo "::error title=Version cannot be published::The version is taken and immutable, so no re-run can publish it. See the job summary for what is wrong with it, and whether to bump 'version.gradle.kts' on the base branch."
             {
               echo "### The version cannot be published"
               echo
