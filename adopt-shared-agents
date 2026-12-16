@@ -111,10 +111,10 @@ else
   NEWLY_ADDED=true
 fi
 
-# Float to latest and never let the gitlink show dirty / be committed as a pin bump.
-# Set url and branch unconditionally so an already-registered submodule pointing at a
-# different URL/branch (or lacking one) is corrected before `--remote` runs;
-# `git submodule sync` propagates the .gitmodules url into the active .git/config.
+# Float to latest. Set url and branch unconditionally so an already-registered
+# submodule pointing at a different URL/branch (or lacking one) is corrected before
+# `--remote` runs; `git submodule sync` propagates the .gitmodules url into the
+# active .git/config.
 #
 # `update = merge` (not `checkout`) keeps the float robust: a later *bare*
 # `git submodule update` then merges the pinned (older) commit into the checked-out
@@ -124,7 +124,10 @@ fi
 git config -f .gitmodules "submodule.$SHARED_PATH.url" "$AGENTS_URL"
 git config -f .gitmodules "submodule.$SHARED_PATH.branch" master
 git config -f .gitmodules "submodule.$SHARED_PATH.update" merge
-git config -f .gitmodules "submodule.$SHARED_PATH.ignore" all
+# Earlier versions of this script declared `ignore = all`, which hid a moved pointer
+# from `git status`, so commits of `./config/pull` could leave it out unnoticed. The
+# submodule is now visible, as `config` is. `--unset-all` fails when nothing is set.
+git config -f .gitmodules --unset-all "submodule.$SHARED_PATH.ignore" || true
 git submodule sync -- "$SHARED_PATH"
 git submodule update --init --remote "$SHARED_PATH"
 
@@ -139,10 +142,9 @@ git config "submodule.$SHARED_PATH.update" merge
 # Leave the submodule checked out ON `master`, not in a detached `HEAD`. The
 # `--remote` update above checks out the branch *tip* detached; pointing the local
 # `master` at that tip keeps the working tree on a branch — less confusing, and the
-# precondition for the `update = merge` resilience noted above. `ignore = all`
-# already hides the advanced commit from status/diff, so this never churns PRs.
-# This script does not stage the pointer; only `./config/pull` does, so that its
-# commit records it.
+# precondition for the `update = merge` resilience noted above. `git status` then
+# shows the advanced commit. This script does not stage it for a submodule that was
+# already registered; `./config/pull` does, so that its commit records it.
 git -C "$SHARED_PATH" checkout -q -B master origin/master
 
 # --- 3. (re)create the symlinks ------------------------------------------------
@@ -236,7 +238,7 @@ fi
 # Stage .gitmodules and the symlinks (the symlinks were already added by `link`).
 # The submodule gitlink is staged ONCE — only when the submodule was just added —
 # re-staged here after the `--remote` float so the initial committed pin matches the
-# checked-out commit. On reruns it is NOT re-staged, so floated pins never churn.
+# checked-out commit. On reruns it is NOT re-staged here: `./config/pull` does that.
 git add .gitmodules 2>/dev/null || true
 if [ "$NEWLY_ADDED" = true ]; then
   git add "$SHARED_PATH" 2>/dev/null || true

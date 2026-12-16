@@ -13,8 +13,8 @@
 # and limitations under the License.
 
 # Checks that `./config/pull` stages the pointer of a config-managed submodule it
-# floats, which `ignore = all` otherwise hides from `git status` and `git add`, and
-# that it stages only a commit the declared remote has.
+# floats, that it stages only a commit the declared remote has, and that adoption
+# removes `ignore = all`, which hid a pointer left out of a commit.
 #
 # Builds throwaway local repositories: `agents` remotes, a `config` remote holding
 # this `pull` and a `migrate` stand-in, and a consumer with both as submodules,
@@ -97,7 +97,9 @@ EOF
         git submodule add -q "file://$dir/config.git" config
         git submodule add -q -b master "file://$remote" .agents/shared
         git config -f .gitmodules submodule..agents/shared.update merge
-        git config -f .gitmodules submodule..agents/shared.ignore all
+        if [ "$kind" = adopt ]; then   # As earlier versions of the script declared.
+            git config -f .gitmodules submodule..agents/shared.ignore all
+        fi
         git add .gitmodules && git commit -qm "Add submodules"
     )
 }
@@ -164,6 +166,17 @@ git -C .agents/shared reset -q --hard HEAD~1   # Start behind the tip.
 git add --force .agents/shared && git commit -qm "Pin behind the tip"
 check "pull exits with 0" 0 "$(run_pull "$work/pull6.log")"
 check "the canonical tip is staged" "$canonical_tip" "$(staged)"
+check "the staged .gitmodules no longer declares 'ignore'" "" \
+    "$(git config --blob=:.gitmodules --get submodule..agents/shared.ignore)"
+git reset -q -- .agents/shared
+git commit -qm "Pull config, leaving the pointer out"
+check "plain 'git status' shows the pointer left out" " M .agents/shared" \
+    "$(git status --short -- .agents/shared)"
+check "a pull with the setting already removed exits with 0" 0 \
+    "$(run_pull "$work/pull6a.log")"
+check "that pull stages the pointer" "$canonical_tip" "$(staged)"
+check "plain 'git diff --cached' shows it" ".agents/shared" \
+    "$(git diff --cached --name-only)"
 
 # --- 6. A consumer on a fork never gets a fork-only commit staged. ---------------
 git clone -q --bare "$work/agents.git" "$work/fork.git"

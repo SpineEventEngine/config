@@ -32,9 +32,8 @@
 # Updates the submodules of the submodule at `$1`, which has just moved, to the
 # commits its new HEAD pins. `git checkout`, `git pull`, and `git merge` move a
 # submodule but leave its own submodules where they were, so a floated `config`
-# would report its `.agents/shared` as modified to every recursive check, though
-# plain `git status` hides that behind `ignore = all`. They go to the pin rather
-# than to their own branch tip, for the reasons given in `init-submodules`.
+# would report its `.agents/shared` as modified. They go to the pin rather than to
+# their own branch tip, for the reasons given in `init-submodules`.
 #
 # Unlike `init-submodules`, it passes no `--init`, so it touches only the
 # submodules already initialized in `$1`: a consumer that never initialized
@@ -234,11 +233,9 @@ source migrate
 # ---------------------------------------------------------------------------
 # 4. Stage the pointers of the config-managed submodules, so that the commit of
 #    this pull records the version each was floated to, as it records the new
-#    `config`. Nothing else would: `.gitmodules` declares `ignore = all` for
-#    such a submodule, which hides the moved pointer from `git status` and
-#    `git diff`, and makes `git add` skip it without `--force`. Left unstaged,
-#    the pin stays at the commit of the day the submodule was adopted (see
-#    `init-submodules`).
+#    `config`. `git add` needs `--force` only for a submodule that declares
+#    `ignore = all`, as `.agents/shared` did until `adopt-shared-agents` began
+#    to remove that setting.
 #
 #    This runs after `migrate`, because `migrate` may move a submodule again: it
 #    adopts `.agents/shared` from the canonical remote, which rewrites the URL,
