@@ -143,7 +143,7 @@ abstract class CheckVersionIncrement : DefaultTask() {
         val baseVersion = baseVersionToCompare(
             checkNotNull(baseRef) { "`shouldCompareToBase` guarantees a non-blank base ref." }
         )
-        if (baseVersion != null && VersionComparator.compare(version, baseVersion) <= 0) {
+        if (baseVersion != null && !IncrementGuard.isIncrement(version, baseVersion)) {
             throw GradleException(
                 """
                 The project version `$version` is not greater than the base branch version

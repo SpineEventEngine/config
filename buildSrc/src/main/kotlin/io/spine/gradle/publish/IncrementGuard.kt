@@ -18,6 +18,7 @@ package io.spine.gradle.publish
 
 import io.spine.gradle.Build
 import io.spine.gradle.SpineTaskGroup
+import io.spine.gradle.VersionComparator
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.Task
@@ -91,6 +92,34 @@ class IncrementGuard : Plugin<Project> {
          */
         internal fun shouldCompareToBase(underVersionGuard: Boolean, baseRef: String?): Boolean =
             underVersionGuard && !baseRef.isNullOrBlank()
+
+        /**
+         * Tells whether the [version] of a pull request increments the [baseVersion]
+         * of the branch it merges into.
+         *
+         * The [VersionComparator] decides, except when the version
+         * [leaves the snapshot line][leavesSnapshotLine] of its release.
+         */
+        internal fun isIncrement(version: String, baseVersion: String): Boolean =
+            leavesSnapshotLine(version, baseVersion) ||
+                    VersionComparator.compare(version, baseVersion) > 0
+
+        /**
+         * Tells whether the [version] is a milestone or a release candidate of the release
+         * whose snapshot line the [baseVersion] belongs to, e.g. `2.0.0-M1` or `2.0.0-RC1`
+         * for `2.0.0-SNAPSHOT.478`.
+         *
+         * Such a version follows every snapshot of its release, although the
+         * [VersionComparator] ranks the `M` and `RC` qualifiers below `SNAPSHOT`, as text.
+         * The `version-bumped` agent skill applies the same rule before a local publish.
+         */
+        internal fun leavesSnapshotLine(version: String, baseVersion: String): Boolean {
+            val release = baseVersion.substringBefore('-')
+            if (!baseVersion.startsWith("$release-SNAPSHOT.")) {
+                return false
+            }
+            return Regex("${Regex.escape(release)}-(M|RC)\\d+").matches(version)
+        }
 
         /**
          * Tells whether [tasks] contains a Maven Local publishing task that

@@ -21,6 +21,8 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.spine.gradle.publish.IncrementGuard.Companion.isIncrement
+import io.spine.gradle.publish.IncrementGuard.Companion.leavesSnapshotLine
 import io.spine.gradle.publish.IncrementGuard.Companion.localPublishPlanned
 import io.spine.gradle.publish.IncrementGuard.Companion.mustVerify
 import io.spine.gradle.publish.IncrementGuard.Companion.shouldCheckVersion
@@ -122,6 +124,54 @@ class IncrementGuardTest {
         fun `inside the Version Guard workflow with a base branch`() {
             shouldCompareToBase(underVersionGuard = true, baseRef = "master") shouldBe true
             shouldCompareToBase(underVersionGuard = true, baseRef = "2.x-jdk8-master") shouldBe true
+        }
+    }
+
+    @Nested inner class
+    `take for an increment` {
+
+        @Test
+        fun `a greater version`() {
+            isIncrement("2.0.0-SNAPSHOT.479", "2.0.0-SNAPSHOT.478") shouldBe true
+            isIncrement("2.0.0", "2.0.0-SNAPSHOT.478") shouldBe true
+        }
+
+        @Test
+        fun `a milestone or a release candidate leaving the snapshot line of its release`() {
+            isIncrement("2.0.0-M1", "2.0.0-SNAPSHOT.478") shouldBe true
+            isIncrement("2.0.0-RC2", "2.0.0-SNAPSHOT.478") shouldBe true
+        }
+
+        @Test
+        fun `a snapshot returning to the line after a milestone`() {
+            isIncrement("2.0.0-SNAPSHOT.479", "2.0.0-M1") shouldBe true
+        }
+    }
+
+    @Nested inner class
+    `not take for an increment` {
+
+        @Test
+        fun `the same or a lesser version`() {
+            isIncrement("2.0.0-SNAPSHOT.478", "2.0.0-SNAPSHOT.478") shouldBe false
+            isIncrement("2.0.0-SNAPSHOT.477", "2.0.0-SNAPSHOT.478") shouldBe false
+        }
+
+        @Test
+        fun `a milestone of an earlier release`() {
+            isIncrement("1.9.0-M1", "2.0.0-SNAPSHOT.478") shouldBe false
+            leavesSnapshotLine("1.9.0-M1", "2.0.0-SNAPSHOT.478") shouldBe false
+        }
+
+        @Test
+        fun `a qualifier other than a numbered milestone or release candidate`() {
+            isIncrement("2.0.0-Milestone", "2.0.0-SNAPSHOT.478") shouldBe false
+            leavesSnapshotLine("2.0.0-M", "2.0.0-SNAPSHOT.478") shouldBe false
+        }
+
+        @Test
+        fun `a milestone over a base outside the snapshot line`() {
+            leavesSnapshotLine("2.0.0-M1", "2.0.0-RC1") shouldBe false
         }
     }
 
