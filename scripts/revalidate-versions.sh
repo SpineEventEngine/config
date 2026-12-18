@@ -126,7 +126,7 @@ parse_version() {
 # Is $1 strictly greater than $2, matching the PR-side `VersionComparator`?
 #
 # `sort -V` handles the numeric release/snapshot ordering, but diverges from
-# `VersionComparator` in three ways, all reconciled here:
+# `VersionComparator` in four ways, all reconciled here:
 #   * a release outranks its own pre-release (`2.0.0` > `2.0.0-SNAPSHOT.100`),
 #     which `sort -V` reverses — handled by the special-case below; and
 #   * textual qualifiers are compared case-insensitively (`rc` < `SNAPSHOT`),
@@ -135,7 +135,12 @@ parse_version() {
 #   * `VersionComparator` splits a qualifier at each boundary between a letter and a
 #     digit, so `M.9`, `M-9`, and `M9` are the same version, whereas `sort -V`
 #     compares the separator as text (ranking `m.9` above `m10`) — handled by
-#     dropping a `.` or `-` between a letter and a digit before `sort -V`.
+#     dropping a `.` or `-` between a letter and a digit before `sort -V`; and
+#   * a number compares by its value, so `M09` is `M9`, whereas `sort -V` breaks
+#     such a tie by comparing the whole lines as text (ranking `m9` above `m09`) —
+#     handled by `-s`, which keeps a tie in input order, `$la` first, so it never
+#     reads as greater. GNU `sort` does this, and the workflow runs on Ubuntu;
+#     BSD `sort` breaks the tie anyway.
 # For every other shape (different release parts, same `SNAPSHOT.N` qualifier) the
 # two already agree. That includes the milestones and release candidates
 # `VersionComparator` ranks explicitly: on the lower-cased operands, `sort -V` compares
@@ -153,7 +158,7 @@ version_gt() {
   la=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
   lb=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
   [ "$la" = "$lb" ] && return 1
-  [ "$(printf '%s\n%s\n' "$la" "$lb" | sort -V | tail -n1)" = "$la" ]
+  [ "$(printf '%s\n%s\n' "$la" "$lb" | sort -s -V | tail -n1)" = "$la" ]
 }
 
 # Is $1 a milestone or a release candidate of the release whose snapshot line $2

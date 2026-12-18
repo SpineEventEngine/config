@@ -103,4 +103,11 @@ internal class VersionComparatorSpec {
         VersionComparator.compare("2.0.0-SNAPSHOT.070", "2.0.0-SNAPSHOT.070") shouldBe 0
         VersionComparator.compare("31.1-jre", "31.1-jre") shouldBe 0
     }
+
+    @Test
+    fun `treat numbers differing only in leading zeros as equal`() {
+        VersionComparator.compare("2.0.0-M09", "2.0.0-M9") shouldBe 0
+        VersionComparator.compare("2.0.0-RC09", "2.0.0-RC9") shouldBe 0
+        VersionComparator.compare("2.0.0-SNAPSHOT.070", "2.0.0-SNAPSHOT.70") shouldBe 0
+    }
 }
