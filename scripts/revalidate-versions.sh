@@ -33,6 +33,7 @@ set -euo pipefail
 # The version-parsing helpers mirror `version-bumped.sh` in the shared `agents` module.
 # Version ordering matches the PR-side `VersionComparator`: `sort -V` for the numeric
 # release/snapshot cases, lower-cased so textual qualifiers compare case-insensitively,
+# with the separator between a qualifier and its number dropped (`M.9` is `M9`),
 # plus a special-case for "release versus its own pre-release" (see `version_gt`), and
 # the move off the snapshot line that `IncrementGuard.isIncrement` accepts (see `is_stale`).
 
@@ -125,12 +126,16 @@ parse_version() {
 # Is $1 strictly greater than $2, matching the PR-side `VersionComparator`?
 #
 # `sort -V` handles the numeric release/snapshot ordering, but diverges from
-# `VersionComparator` in two ways, both reconciled here:
+# `VersionComparator` in three ways, all reconciled here:
 #   * a release outranks its own pre-release (`2.0.0` > `2.0.0-SNAPSHOT.100`),
 #     which `sort -V` reverses — handled by the special-case below; and
 #   * textual qualifiers are compared case-insensitively (`rc` < `SNAPSHOT`),
 #     whereas `sort -V` is case-sensitive (ASCII `SNAPSHOT` < `rc`) — handled by
-#     lower-casing both operands before `sort -V`.
+#     lower-casing both operands before `sort -V`; and
+#   * `VersionComparator` splits a qualifier at each boundary between a letter and a
+#     digit, so `M.9`, `M-9`, and `M9` are the same version, whereas `sort -V`
+#     compares the separator as text (ranking `m.9` above `m10`) — handled by
+#     dropping a `.` or `-` between a letter and a digit before `sort -V`.
 # For every other shape (different release parts, same `SNAPSHOT.N` qualifier) the
 # two already agree. That includes the milestones and release candidates
 # `VersionComparator` ranks explicitly: on the lower-cased operands, `sort -V` compares
@@ -145,8 +150,8 @@ version_gt() {
     [ "$a" != "$a_rel" ] && [ "$b" = "$b_rel" ] && return 1
   fi
   local la lb
-  la=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')
-  lb=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+  la=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
+  lb=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
   [ "$la" = "$lb" ] && return 1
   [ "$(printf '%s\n%s\n' "$la" "$lb" | sort -V | tail -n1)" = "$la" ]
 }

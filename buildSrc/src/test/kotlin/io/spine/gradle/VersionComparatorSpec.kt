@@ -58,6 +58,15 @@ internal class VersionComparatorSpec {
     }
 
     @Test
+    fun `ignore the separator between a qualifier and its number`() {
+        assertNewer("2.0.0-M10", "2.0.0-M.9")
+        assertNewer("2.0.0-RC10", "2.0.0-RC.9")
+        assertNewer("1.0.0-beta10", "1.0.0-beta.2")
+        VersionComparator.compare("2.0.0-M.9", "2.0.0-M9") shouldBe 0
+        VersionComparator.compare("2.0.0-M-9", "2.0.0-M9") shouldBe 0
+    }
+
+    @Test
     fun `rank a release candidate above a milestone`() {
         assertNewer("2.0.0-RC1", "2.0.0-M1")
         assertNewer("2.0.0-RC1", "2.0.0-M10")
