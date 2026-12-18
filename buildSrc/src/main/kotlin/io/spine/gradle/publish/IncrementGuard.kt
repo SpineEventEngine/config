@@ -98,28 +98,35 @@ class IncrementGuard : Plugin<Project> {
          * of the branch it merges into.
          *
          * The [VersionComparator] decides, except when the version
-         * [leaves the snapshot line][leavesSnapshotLine] of its release.
+         * [leaves the snapshot line][leavesSnapshotLine] of its release: `2.0.0-M1`
+         * increments `2.0.0-SNAPSHOT.478`.
          */
         internal fun isIncrement(version: String, baseVersion: String): Boolean =
             leavesSnapshotLine(version, baseVersion) ||
                     VersionComparator.compare(version, baseVersion) > 0
 
         /**
-         * Tells whether the [version] is a milestone or a release candidate of the release
-         * whose snapshot line the [baseVersion] belongs to, e.g. `2.0.0-M1` or `2.0.0-RC1`
-         * for `2.0.0-SNAPSHOT.478`.
+         * Tells whether the [version] is a numbered milestone or release candidate of
+         * the release whose snapshot line the [baseVersion] belongs to, e.g. `2.0.0-M1`
+         * or `2.0.0-RC1` over `2.0.0-SNAPSHOT.478`.
          *
-         * Such a version follows every snapshot of its release, although the
-         * [VersionComparator] ranks the `M` and `RC` qualifiers below `SNAPSHOT`, as text.
-         * The `version-bumped` agent skill applies the same rule before a local publish.
+         * Such a version follows every snapshot of its release. The [VersionComparator]
+         * ranks it lower, because it compares the qualifiers as plain text, and `M` and
+         * `RC` sort before `SNAPSHOT`.
          */
         internal fun leavesSnapshotLine(version: String, baseVersion: String): Boolean {
             val release = baseVersion.substringBefore('-')
             if (!baseVersion.startsWith("$release-SNAPSHOT.")) {
                 return false
             }
-            return Regex("${Regex.escape(release)}-(M|RC)\\d+").matches(version)
+            val qualifier = version.removePrefix("$release-")
+            return qualifier != version && preRelease.matches(qualifier)
         }
+
+        /**
+         * The qualifier of a numbered milestone or release candidate.
+         */
+        private val preRelease = Regex("(M|RC)\\d+")
 
         /**
          * Tells whether [tasks] contains a Maven Local publishing task that

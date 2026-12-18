@@ -14,7 +14,6 @@
 
 package io.spine.gradle.publish
 
-import io.spine.gradle.VersionComparator
 import io.spine.gradle.VersionGradleFile
 import io.spine.gradle.repo.Repository
 import java.net.URI
@@ -34,8 +33,8 @@ import org.gradle.work.DisableCachingByDefault
  * Two independent checks run:
  *
  *  1. [checkIncrementedAgainstBase] — inside the dedicated `Version Guard` workflow, the
- *     project [version] must be strictly greater than the version declared by
- *     `version.gradle.kts` on the PR's base branch. This is deterministic and
+ *     project [version] must [increment][IncrementGuard.isIncrement] the version declared
+ *     by `version.gradle.kts` on the PR's base branch. This is deterministic and
  *     network-independent: it catches a behavior-changing PR that forgot to bump, and two
  *     parallel PRs that bumped to the same value, regardless of what is (or is not yet)
  *     published.
@@ -111,8 +110,8 @@ abstract class CheckVersionIncrement : DefaultTask() {
     }
 
     /**
-     * Verifies that the project [version] is strictly greater than the version declared by
-     * `version.gradle.kts` on the pull request's base branch.
+     * Verifies that the project [version] [increments][IncrementGuard.isIncrement]
+     * the version declared by `version.gradle.kts` on the pull request's base branch.
      *
      * The comparison reads the base branch tip with `git show origin/<base>:version.gradle.kts`,
      * so it runs **only inside the dedicated `Version Guard` workflow** — the one context that

@@ -33,7 +33,8 @@ set -euo pipefail
 # The version-parsing helpers mirror `version-bumped.sh` in the shared `agents` module.
 # Version ordering matches the PR-side `VersionComparator`: `sort -V` for the numeric
 # release/snapshot cases, lower-cased so textual qualifiers compare case-insensitively,
-# plus a special-case for "release versus its own pre-release" (see `version_gt`).
+# plus a special-case for "release versus its own pre-release" (see `version_gt`), and
+# the move off the snapshot line that `IncrementGuard.isIncrement` accepts (see `is_stale`).
 
 : "${REPO:?REPO is required}"
 : "${BASE_REF:?BASE_REF is required}"
@@ -147,9 +148,22 @@ version_gt() {
   [ "$(printf '%s\n%s\n' "$la" "$lb" | sort -V | tail -n1)" = "$la" ]
 }
 
-# `head <= base` ? Returns 0 (stale) when head is not strictly greater than base.
+# Is $1 a milestone or a release candidate of the release whose snapshot line $2
+# belongs to (`2.0.0-M1` over `2.0.0-SNAPSHOT.478`)? Mirrors
+# `IncrementGuard.leavesSnapshotLine`: such a version follows every snapshot of its
+# release, though `VersionComparator` and `sort -V` both rank `M` and `RC` below
+# `SNAPSHOT`.
+leaves_snapshot_line() {
+  local release="${2%%-*}"
+  case "$2" in "$release-SNAPSHOT."*) ;; *) return 1 ;; esac
+  printf '%s\n' "$1" | grep -qE "^${release//./\\.}-(M|RC)[0-9]+\$"
+}
+
+# Returns 0 (stale) when head is not an increment over base, as
+# `IncrementGuard.isIncrement` decides.
 is_stale() {
   local head="$1" base="$2"
+  leaves_snapshot_line "$head" "$base" && return 1
   version_gt "$head" "$base" && return 1
   return 0
 }
