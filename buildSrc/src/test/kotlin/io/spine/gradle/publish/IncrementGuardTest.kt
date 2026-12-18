@@ -137,7 +137,7 @@ class IncrementGuardTest {
         }
 
         @Test
-        fun `if its snapshot number is greater, compared as a number`() {
+        fun `if its snapshot number is greater as a number`() {
             isIncrement("2.0.0-SNAPSHOT.1000", "2.0.0-SNAPSHOT.999") shouldBe true
             isIncrement("2.0.0-SNAPSHOT.1082", "2.0.0-SNAPSHOT.1081") shouldBe true
         }

@@ -26,7 +26,7 @@ package io.spine.gradle
  *  1. A version consists of a release part and an optional qualifier, separated by
  *     the first `-`: for `2.0.0-SNAPSHOT.100` these are `2.0.0` and `SNAPSHOT.100`.
  *  2. Both parts are compared segment by segment, as split by `.`, and also by `-`
- *     within a qualifier, where a segment is split further at each boundary between
+ *     within a qualifier. Qualifier segments are split further at each boundary between
  *     letters and digits: `M10` reads as `M` and `10`. Two numeric segments are compared
  *     as numbers, two textual ones as case-insensitive text, and a numeric segment is
  *     older than a textual one.
@@ -36,11 +36,13 @@ package io.spine.gradle
  *     a version with one: `2.0.0` is newer than `2.0.0-SNAPSHOT.100`.
  *
  * Unlike full Maven semantics, qualifiers carry almost no special meaning: `SNAPSHOT`,
- * `alpha`, and the like are ordered as plain text. The one exception is a release
- * candidate, which is closer to its release than a milestone: `2.0.0-RC1` is newer than
- * `2.0.0-M10`. This keeps the comparison simple and predictable both for the reports,
- * where only the relative recency of the versions of the same artifact matters, and for
- * the version-increment check of the milestones and release candidates of a release.
+ * `alpha`, and the like are ordered as plain text. The one exception is the ranking of
+ * milestones and release candidates: a release candidate is closer to its release than
+ * a milestone, so `2.0.0-RC1` is newer than `2.0.0-M10`.
+ *
+ * Keeping the rules so few makes the order simple and predictable, both for the
+ * reports, where only the relative recency of the versions of the same artifact matters,
+ * and for the version-increment check of the milestones and release candidates.
  */
 internal object VersionComparator : Comparator<String> {
 
@@ -87,7 +89,7 @@ internal object VersionComparator : Comparator<String> {
     /**
      * Compares single segments, ordering an absent (empty) segment below any present
      * one, a numeric segment below a textual one, numbers by their value, and text
-     * case-insensitively.
+     * [case-insensitively, with milestones and release candidates ranked][compareText].
      *
      * Keeping the empty, numeric, and textual segments in distinct buckets makes
      * the order transitive: comparing a numeric pair as numbers, but a mixed pair
@@ -109,14 +111,15 @@ internal object VersionComparator : Comparator<String> {
 
     /**
      * Compares textual segments as case-insensitive text, except that a release candidate
-     * ([RC][preReleases]) ranks above a milestone ([M][preReleases]).
+     * (`RC`) ranks above a milestone (`M`), as [rankedQualifiers] lists them.
      *
-     * The text order happens to agree, so the order stays transitive; the rank states
-     * the intent rather than relying on the alphabet.
+     * The explicit rank matches the alphabetical order, so mixing ranked and unranked
+     * qualifiers keeps the order transitive. The rank states the intent rather than
+     * relying on the alphabet.
      */
     private fun compareText(left: String, right: String): Int {
-        val leftRank = preReleases.indexOfFirst { it.equals(left, ignoreCase = true) }
-        val rightRank = preReleases.indexOfFirst { it.equals(right, ignoreCase = true) }
+        val leftRank = rankedQualifiers.indexOfFirst { it.equals(left, ignoreCase = true) }
+        val rightRank = rankedQualifiers.indexOfFirst { it.equals(right, ignoreCase = true) }
         if (leftRank >= 0 && rightRank >= 0) {
             return leftRank.compareTo(rightRank)
         }
@@ -124,10 +127,14 @@ internal object VersionComparator : Comparator<String> {
     }
 
     /**
-     * The qualifiers of the pre-releases ranked against each other, from the farthest
-     * from the release to the closest: a milestone, then a release candidate.
+     * The qualifiers ranked explicitly against each other, from the farthest from
+     * the release to the closest: a milestone, then a release candidate.
+     *
+     * Keep the entries in case-insensitive alphabetical order. A rank that contradicts
+     * the alphabet makes the order non-transitive against the unranked qualifiers:
+     * ranking `dev` below `alpha` would order `alpha` < `beta` < `dev` < `alpha`.
      */
-    private val preReleases = listOf("M", "RC")
+    private val rankedQualifiers = listOf("M", "RC")
 
     /**
      * The boundaries between letters and digits, at which a segment splits further.

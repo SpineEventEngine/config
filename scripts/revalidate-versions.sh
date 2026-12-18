@@ -132,9 +132,10 @@ parse_version() {
 #     whereas `sort -V` is case-sensitive (ASCII `SNAPSHOT` < `rc`) — handled by
 #     lower-casing both operands before `sort -V`.
 # For every other shape (different release parts, same `SNAPSHOT.N` qualifier) the
-# two already agree. That includes the pre-releases `VersionComparator` ranks on
-# purpose: `sort -V` compares the number after `m` or `rc` as a number (`m10` > `m9`),
-# and ranks `rc` above `m` by the alphabet.
+# two already agree. That includes the milestones and release candidates
+# `VersionComparator` ranks explicitly: on the lower-cased operands, `sort -V` compares
+# the number after `m` or `rc` as a number (`m10` > `m9`), and ranks `rc` above `m` by
+# the alphabet.
 version_gt() {
   local a="$1" b="$2"
   local a_rel="${a%%-*}" b_rel="${b%%-*}"

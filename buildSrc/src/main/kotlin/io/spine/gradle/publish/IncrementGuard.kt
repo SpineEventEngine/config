@@ -111,8 +111,7 @@ class IncrementGuard : Plugin<Project> {
          * or `2.0.0-RC1` over `2.0.0-SNAPSHOT.478`.
          *
          * Such a version follows every snapshot of its release. The [VersionComparator]
-         * ranks it lower, because it compares the qualifiers as plain text, and `M` and
-         * `RC` sort before `SNAPSHOT`.
+         * ranks it lower, because it orders `SNAPSHOT` as plain text, after `M` and `RC`.
          */
         internal fun leavesSnapshotLine(version: String, baseVersion: String): Boolean {
             val release = baseVersion.substringBefore('-')

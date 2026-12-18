@@ -48,7 +48,13 @@ internal class VersionComparatorSpec {
     fun `compare the number of a milestone or a release candidate as a number`() {
         assertNewer("2.0.0-M10", "2.0.0-M9")
         assertNewer("2.0.0-RC10", "2.0.0-RC9")
+    }
+
+    @Test
+    fun `compare any number within a qualifier segment as a number`() {
         assertNewer("2.0.0-jdk11", "2.0.0-jdk8")
+        assertNewer("1.0.0-beta10", "1.0.0-beta2")
+        assertNewer("8.0-rc-2", "8.0-rc-1")
     }
 
     @Test
