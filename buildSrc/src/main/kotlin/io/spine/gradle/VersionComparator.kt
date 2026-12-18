@@ -26,17 +26,21 @@ package io.spine.gradle
  *  1. A version consists of a release part and an optional qualifier, separated by
  *     the first `-`: for `2.0.0-SNAPSHOT.100` these are `2.0.0` and `SNAPSHOT.100`.
  *  2. Both parts are compared segment by segment, as split by `.`, and also by `-`
- *     within a qualifier. Two numeric segments are compared as numbers, two textual
- *     ones as case-insensitive text, and a numeric segment is older than a textual one.
+ *     within a qualifier, where a segment is split further at each boundary between
+ *     letters and digits: `M10` reads as `M` and `10`. Two numeric segments are compared
+ *     as numbers, two textual ones as case-insensitive text, and a numeric segment is
+ *     older than a textual one.
  *  3. When one version runs out of segments, it is the older one: `1.0.1` is newer
  *     than `1.0`, and `1.0.0-RC.1` is newer than `1.0.0-RC`.
  *  4. When the release parts are equal, a version without a qualifier is newer than
  *     a version with one: `2.0.0` is newer than `2.0.0-SNAPSHOT.100`.
  *
- * Unlike full Maven semantics, qualifiers carry no special meaning: `RC`, `SNAPSHOT`,
- * and the like are ordered as plain text. This keeps the comparison simple and
- * predictable for the report, where only the relative recency of the versions
- * of the same artifact matters.
+ * Unlike full Maven semantics, qualifiers carry almost no special meaning: `SNAPSHOT`,
+ * `alpha`, and the like are ordered as plain text. The one exception is a release
+ * candidate, which is closer to its release than a milestone: `2.0.0-RC1` is newer than
+ * `2.0.0-M10`. This keeps the comparison simple and predictable both for the reports,
+ * where only the relative recency of the versions of the same artifact matters, and for
+ * the version-increment check of the milestones and release candidates of a release.
  */
 internal object VersionComparator : Comparator<String> {
 
@@ -62,7 +66,9 @@ internal object VersionComparator : Comparator<String> {
     private fun String.parse(): Pair<List<String>, List<String>?> {
         val release = substringBefore('-')
         val qualifier = if ('-' in this) substringAfter('-') else null
-        return release.split('.') to qualifier?.split('.', '-')
+        return release.split('.') to qualifier
+            ?.split('.', '-')
+            ?.flatMap { it.split(letterDigitBoundary) }
     }
 
     private fun compareSegments(left: List<String>, right: List<String>): Int {
@@ -97,7 +103,34 @@ internal object VersionComparator : Comparator<String> {
             leftNumber != null && rightNumber != null -> leftNumber.compareTo(rightNumber)
             leftNumber != null -> -1
             rightNumber != null -> 1
-            else -> left.compareTo(right, ignoreCase = true)
+            else -> compareText(left, right)
         }
     }
+
+    /**
+     * Compares textual segments as case-insensitive text, except that a release candidate
+     * ([RC][preReleases]) ranks above a milestone ([M][preReleases]).
+     *
+     * The text order happens to agree, so the order stays transitive; the rank states
+     * the intent rather than relying on the alphabet.
+     */
+    private fun compareText(left: String, right: String): Int {
+        val leftRank = preReleases.indexOfFirst { it.equals(left, ignoreCase = true) }
+        val rightRank = preReleases.indexOfFirst { it.equals(right, ignoreCase = true) }
+        if (leftRank >= 0 && rightRank >= 0) {
+            return leftRank.compareTo(rightRank)
+        }
+        return left.compareTo(right, ignoreCase = true)
+    }
+
+    /**
+     * The qualifiers of the pre-releases ranked against each other, from the farthest
+     * from the release to the closest: a milestone, then a release candidate.
+     */
+    private val preReleases = listOf("M", "RC")
+
+    /**
+     * The boundaries between letters and digits, at which a segment splits further.
+     */
+    private val letterDigitBoundary = Regex("(?<=\\p{L})(?=\\d)|(?<=\\d)(?=\\p{L})")
 }

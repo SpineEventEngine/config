@@ -137,6 +137,12 @@ class IncrementGuardTest {
         }
 
         @Test
+        fun `if its snapshot number is greater, compared as a number`() {
+            isIncrement("2.0.0-SNAPSHOT.1000", "2.0.0-SNAPSHOT.999") shouldBe true
+            isIncrement("2.0.0-SNAPSHOT.1082", "2.0.0-SNAPSHOT.1081") shouldBe true
+        }
+
+        @Test
         fun `if it is a milestone or a release candidate leaving the snapshot line`() {
             isIncrement("2.0.0-M1", "2.0.0-SNAPSHOT.478") shouldBe true
             isIncrement("2.0.0-RC2", "2.0.0-SNAPSHOT.478") shouldBe true
@@ -145,7 +151,9 @@ class IncrementGuardTest {
         @Test
         fun `if it is a later milestone or a release candidate after a milestone`() {
             isIncrement("2.0.0-M2", "2.0.0-M1") shouldBe true
+            isIncrement("2.0.0-M10", "2.0.0-M9") shouldBe true
             isIncrement("2.0.0-RC1", "2.0.0-M1") shouldBe true
+            isIncrement("2.0.0-RC1", "2.0.0-M10") shouldBe true
         }
 
         @Test
@@ -162,6 +170,8 @@ class IncrementGuardTest {
             isIncrement("2.0.0-SNAPSHOT.478", "2.0.0-SNAPSHOT.478") shouldBe false
             isIncrement("2.0.0-SNAPSHOT.477", "2.0.0-SNAPSHOT.478") shouldBe false
             isIncrement("2.0.0-M1", "2.0.0-M2") shouldBe false
+            isIncrement("2.0.0-M2", "2.0.0-RC1") shouldBe false
+            isIncrement("2.0.0-SNAPSHOT.999", "2.0.0-SNAPSHOT.1081") shouldBe false
         }
 
         @Test

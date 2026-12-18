@@ -45,9 +45,25 @@ internal class VersionComparatorSpec {
     }
 
     @Test
+    fun `compare the number of a milestone or a release candidate as a number`() {
+        assertNewer("2.0.0-M10", "2.0.0-M9")
+        assertNewer("2.0.0-RC10", "2.0.0-RC9")
+        assertNewer("2.0.0-jdk11", "2.0.0-jdk8")
+    }
+
+    @Test
+    fun `rank a release candidate above a milestone`() {
+        assertNewer("2.0.0-RC1", "2.0.0-M1")
+        assertNewer("2.0.0-RC1", "2.0.0-M10")
+        assertNewer("2.0.0-RC.1", "2.0.0-M.2")
+        assertNewer("2.0.0-rc1", "2.0.0-M2")
+    }
+
+    @Test
     fun `treat a release as newer than its pre-release`() {
         assertNewer("2.0.0", "2.0.0-SNAPSHOT.100")
         assertNewer("1.0.0", "1.0.0-RC.2")
+        assertNewer("2.0.0", "2.0.0-RC10")
     }
 
     @Test
