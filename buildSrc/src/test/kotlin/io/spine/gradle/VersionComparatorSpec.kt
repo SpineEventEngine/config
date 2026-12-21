@@ -105,6 +105,7 @@ internal class VersionComparatorSpec {
         VersionComparator.compare("2.0.0-M2-SNAPSHOT-001", "2.0.0-M2-SNAPSHOT.001") shouldBe 0
         assertNewer("2.0.0-M2", "2.0.0-M2-SNAPSHOT-001")
         assertNewer("2.0.0-M2", "2.0.0-M2-snapshot.001")
+        assertNewer("2.0.0-M2", "2.0.0-M2SNAPSHOT.001")
     }
 
     @Test

@@ -91,6 +91,11 @@ expect_stale no  2.0.0-M2-SNAPSHOT.001  2.0.0-M1
 expect_stale no  2.0.0-M2               2.0.0-M2-SNAPSHOT.002
 expect_stale yes 2.0.0-M2-SNAPSHOT.003  2.0.0-M2
 
+# Omitting the separator before `SNAPSHOT`.
+expect_stale no  2.0.0-M2               2.0.0-M2SNAPSHOT.001
+expect_stale yes 2.0.0-M2SNAPSHOT.001   2.0.0-M2
+expect_stale yes 2.0.0-M2SNAPSHOT.001   2.0.0-M2-SNAPSHOT.001
+
 # Ties: neither the separator nor leading zeros make a version greater.
 expect_stale yes 2.0.0-M2-SNAPSHOT.1    2.0.0-M2-SNAPSHOT-001
 expect_stale yes 2.0.0-M2-SNAPSHOT-001  2.0.0-M2-SNAPSHOT.1

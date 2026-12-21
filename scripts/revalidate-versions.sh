@@ -129,6 +129,7 @@ parse_version() {
 normalize_version() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
     | sed -E -e 's/([a-z])[.-]([0-9])/\1\2/g' \
+             -e 's/(-.*[0-9])snapshot([^a-z]|$)/\1-snapshot\2/' \
              -e 's/(-.*)[.-]snapshot([^a-z]|$)/\1~snapshot\2/'
 }
 
@@ -148,7 +149,8 @@ normalize_version() {
 #   * the snapshots of a pre-release precede it (`M2-SNAPSHOT.1` < `M2`), whereas
 #     `sort -V` ranks the longer version higher — handled by joining `snapshot` to
 #     a preceding qualifier with `~`, which `sort -V` puts before anything else,
-#     even the end of a line; and
+#     even the end of a line. The separator may be absent after a digit
+#     (`M2SNAPSHOT.1`), where `VersionComparator` splits the qualifier anyway; and
 #   * a number compares by its value, so `M09` is `M9`, whereas `sort -V` breaks
 #     such a tie by comparing the whole lines as text (ranking `m9` above `m09`) —
 #     handled by `-s`, which keeps a tie in input order, `$la` first, so it never
