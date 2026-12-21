@@ -206,9 +206,7 @@ jobs:
           GRADLE_PORTAL_CREDENTIALS_KEY: ${{ secrets.GRADLE_PORTAL_CREDENTIALS_KEY }}
 
       # The key and the secret of the Gradle Plugin Portal become Gradle properties,
-      # which is where `com.gradle.plugin-publish` looks for them. Its `publishPlugins`
-      # task signs with them the requests of the two steps below, and fails before
-      # sending anything if they are missing.
+      # which is where `com.gradle.plugin-publish` looks for them.
       - name: Append Gradle properties
         if: steps.state.outputs.state == 'unpublished'
         run: cat ./gradle-plugin-portal.secret.properties >> ./gradle.properties
@@ -216,65 +214,35 @@ jobs:
       # Asks the Gradle Plugin Portal whether it accepts the plugins of this version,
       # before anything is uploaded anywhere.
       #
-      # The Portal checks the declaration of a plugin, such as its tags, on its server,
-      # when a version is sent to it. The publication below uploads to the Portal
-      # and to the Maven repositories in one invocation, so a plugin rejected there would
-      # leave the version in the Maven repositories, where it is immutable, with the run
-      # failed and nothing attested. No re-run can complete such a version. A rejection
-      # here leaves the version unpublished, and the same version can be published once
-      # the declaration is fixed.
+      # The publication below uploads to the Portal and to the Maven repositories in one
+      # invocation. A plugin that the Portal rejects there leaves the version in the Maven
+      # repositories, where it is immutable, with the run failed and nothing attested.
+      # No re-run can complete such a version. Rejected here, it stays unpublished.
       #
-      # `publishPlugins` is the task of `com.gradle.plugin-publish` that uploads to
-      # the Portal. With `--validate-only`, it makes its local checks and sends the Portal
-      # what an upload starts with: the ID of each plugin, the version, the tags, the URLs,
-      # and the digests of the artifacts. The request goes to an endpoint that validates
-      # it. The task uploads no file and activates no version.
+      # With `--validate-only`, `publishPlugins` sends the Portal the declaration of each
+      # plugin, and uploads nothing. The Portal rejects a forbidden tag, and a version of
+      # a plugin that it already has. It has one when an earlier run got a plugin to
+      # the Portal and no file to a Maven repository, which the state check above takes
+      # for unpublished. A re-run does not help then: publish the next version, or switch
+      # the upload of that plugin off for this one.
       #
-      # The option must follow the bare task name, which selects the task of every module.
-      # After a task path, it applies to that task alone, so in
-      # `:a:publishPlugins :b:publishPlugins --validate-only` the first task uploads.
+      # About the commands:
       #
-      # The validation has an invocation of its own because a module has one such task,
-      # which either validates or uploads (see `PluginPortal.kt`). This costs a second
-      # configuration of the build, not a second build. `publishPlugins` waits for what
-      # every upload waits for (see `requireBeforeUploads` in `PublishingExts.kt`), so
-      # this step builds all modules of `spinePublishing`, and the publication below
-      # finds them built. For the same reason the step has the credentials of the Maven
-      # repositories, though it sends them nothing: `checkCredentials` is among the tasks
-      # waited for.
+      #  - `--validate-only` must follow the bare task name, which selects the task of
+      #    every module. After a task path, it applies to that task alone, and the tasks
+      #    named before it upload.
+      #  - `pluginPortalUploads` lists the enabled `publishPlugins` tasks. The list is
+      #    empty in a repository without plugins, where Gradle would fail on the task
+      #    name, and for a snapshot, whose upload a module disables. Nothing is validated,
+      #    and nothing is built, then.
+      #  - `--no-configure-on-demand` keeps a module with plugins in that list.
+      #  - The `-D` flags repeat the resolution budget of the state check.
       #
-      # `pluginPortalUploads` lists the `publishPlugins` tasks that are enabled. The list
-      # is empty in a repository without plugins, where Gradle would fail on the unknown
-      # task name. It is also empty for a snapshot: the Portal accepts none, so a module
-      # disables the upload of one. Nothing is validated, and nothing is built, then.
-      # The list is taken with `--no-configure-on-demand`: configured on demand, a module
-      # with plugins would not be configured for this task, and its upload would be
-      # missing from the list, passing for a version with nothing to validate.
-      #
-      # The Portal does not document which defects it reports for a validation request.
-      # Two are known from validating the plugins of `tool-base` `2.0.0-M1` on 2026-12-21:
-      #
-      #  - A forbidden tag. The validation of `jvm-tool-plugins` failed with the tag
-      #    `gradle`, and passed without it.
-      #  - A version of a plugin that the Portal already has. The validation of
-      #    `gradle-root-plugin`, which an earlier run had uploaded, failed with "Plugin:
-      #    'io.spine.root', version: '2.0.0-M1' exists already."
-      #
-      # The second one stops a repeated run when the Portal has taken a plugin and no
-      # Maven repository has taken a file. The state check above lets such a version
-      # through, as it looks at the Maven repositories only. Without this step, the run
-      # would upload to the Maven repositories and then fail at the Portal, leaving
-      # the version published and not attested. Stopped here, it leaves the version
-      # unpublished. A re-run does not help: the way out is the next version, or
-      # switching the upload of that plugin off for this one.
-      #
-      # The forbidden tags are also checked without asking the Portal. `checkPluginTags`
-      # is a part of `check`, so a pull request fails for them, with no credentials
-      # needed. Every upload depends on the task, too.
-      #
-      # The `-D` flags are the resolution budget of the publication below: when
-      # the plugins are validated, this is the invocation that resolves its
-      # configurations cold.
+      # `publishPlugins` waits for what every upload waits for (see `requireBeforeUploads`
+      # in `PublishingExts.kt`). So, this step builds all modules of `spinePublishing`,
+      # which the publication below then finds built, and it needs the credentials of
+      # the Maven repositories. See `PluginPortal.kt` for why the validation is a step
+      # of the workflow, not a task of the build.
       - name: Validate the publication to the Gradle Plugin Portal
         if: steps.state.outputs.state == 'unpublished'
         shell: bash
@@ -336,9 +304,8 @@ jobs:
         # for all credentials and plugin tags to be checked (see `requireBeforeUploads`
         # in `PublishingExts.kt`).
         #
-        # The upload to the Portal is among these uploads, next to those it cannot undo.
-        # The step above has had the Portal validate the plugins, so a rejection here
-        # is left to what a validation does not cover, or to a failure of the upload.
+        # The upload to the Portal is among these uploads. The step above has had
+        # the Portal validate the plugins, so it is not expected to reject them here.
         #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat

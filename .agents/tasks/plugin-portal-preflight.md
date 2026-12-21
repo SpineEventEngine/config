@@ -98,3 +98,6 @@ publish it.
   reviewers applied: wording of the KDoc, the separator between plugins in
   the message of `checkPluginTags`, the log line of `pluginPortalUploads`, and
   the constant for the task group.
+- 2026-12-21 — on the owner's review: the comments of the new step in
+  `publishing.yml` say what it does and what its commands need, without the history
+  of how it came about. That history is in this file and in the pull request.

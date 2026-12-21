@@ -47,8 +47,7 @@ import org.gradle.work.DisableCachingByDefault
  *     their `--validate-only` option in an invocation of its own, before the one that
  *     publishes. [PluginPortalUploads] tells the workflow whether there is anything
  *     to validate. Asked so, the Portal rejects a forbidden tag, and a version of
- *     a plugin that it already has: both were seen when validating the plugins of
- *     `tool-base` `2.0.0-M1`.
+ *     a plugin that it already has.
  *
  * The second check is not a task of this build because a module has one [uploadTaskName]
  * task, and in one invocation it either validates or uploads. A second task of that type
