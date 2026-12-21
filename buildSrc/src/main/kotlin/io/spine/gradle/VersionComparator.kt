@@ -34,9 +34,11 @@ package io.spine.gradle
  *     than `1.0`, and `1.0.0-RC.1` is newer than `1.0.0-RC`.
  *  4. When the release parts are equal, a version without a qualifier is newer than
  *     a version with one: `2.0.0` is newer than `2.0.0-SNAPSHOT.100`.
- *  5. The snapshots of a pre-release lead to it, as those of a release do:
- *     `2.0.0-M2-SNAPSHOT.001` is newer than `2.0.0-M1`, but older than `2.0.0-M2`.
- *     Gradle and Maven order such versions the same way.
+ *  5. As an exception to the rules 2 and 3, a `SNAPSHOT` segment following another one
+ *     is older than anything else in its place, including no segment. So the snapshots
+ *     of a pre-release lead to it, as those of a release do: `2.0.0-M2-SNAPSHOT.001`
+ *     is newer than `2.0.0-M1`, but older than `2.0.0-M2`. Gradle and Maven order
+ *     such versions the same way.
  *
  * Unlike full Maven semantics, qualifiers carry almost no special meaning: `alpha`, `jre`,
  * and a leading `SNAPSHOT` are ordered as plain text. Besides the snapshots of
@@ -81,9 +83,10 @@ internal object VersionComparator : Comparator<String> {
         for (index in 0 until maxOf(left.size, right.size)) {
             val leftSegment = left.getOrElse(index) { "" }
             val rightSegment = right.getOrElse(index) { "" }
-            val bySegment = when (index) {
-                0 -> compareSegment(leftSegment, rightSegment)
-                else -> compareFollowingSegment(leftSegment, rightSegment)
+            val bySegment = if (index == 0) {
+                compareSegment(leftSegment, rightSegment)
+            } else {
+                compareFollowingSegment(leftSegment, rightSegment)
             }
             if (bySegment != 0) {
                 return bySegment
