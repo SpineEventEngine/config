@@ -205,9 +205,100 @@ jobs:
         env:
           GRADLE_PORTAL_CREDENTIALS_KEY: ${{ secrets.GRADLE_PORTAL_CREDENTIALS_KEY }}
 
+      # The key and the secret of the Gradle Plugin Portal become Gradle properties,
+      # which is where `com.gradle.plugin-publish` looks for them. Its `publishPlugins`
+      # task signs with them the requests of the two steps below, and fails before
+      # sending anything if they are missing.
       - name: Append Gradle properties
         if: steps.state.outputs.state == 'unpublished'
         run: cat ./gradle-plugin-portal.secret.properties >> ./gradle.properties
+
+      # Asks the Gradle Plugin Portal whether it accepts the plugins of this version,
+      # before anything is uploaded anywhere.
+      #
+      # The Portal checks the declaration of a plugin, such as its tags, on its server,
+      # when a version is sent to it. The publication below uploads to the Portal
+      # and to the Maven repositories in one invocation, so a plugin rejected there would
+      # leave the version in the Maven repositories, where it is immutable, with the run
+      # failed and nothing attested. No re-run can complete such a version. A rejection
+      # here leaves the version unpublished, and the same version can be published once
+      # the declaration is fixed.
+      #
+      # `publishPlugins` is the task of `com.gradle.plugin-publish` that uploads to
+      # the Portal. With `--validate-only`, it makes its local checks and sends the Portal
+      # what an upload starts with: the ID of each plugin, the version, the tags, the URLs,
+      # and the digests of the artifacts. The request goes to an endpoint that validates
+      # it. The task uploads no file and activates no version.
+      #
+      # The option must follow the bare task name, which selects the task of every module.
+      # After a task path, it applies to that task alone, so in
+      # `:a:publishPlugins :b:publishPlugins --validate-only` the first task uploads.
+      #
+      # The validation has an invocation of its own because a module has one such task,
+      # which either validates or uploads (see `PluginPortal.kt`). This costs a second
+      # configuration of the build, not a second build. `publishPlugins` waits for what
+      # every upload waits for (see `requireBeforeUploads` in `PublishingExts.kt`), so
+      # this step builds all modules of `spinePublishing`, and the publication below
+      # finds them built. For the same reason the step has the credentials of the Maven
+      # repositories, though it sends them nothing: `checkCredentials` is among the tasks
+      # waited for.
+      #
+      # `pluginPortalUploads` lists the `publishPlugins` tasks that are enabled. The list
+      # is empty in a repository without plugins, where Gradle would fail on the unknown
+      # task name. It is also empty for a snapshot: the Portal accepts none, so a module
+      # disables the upload of one. Nothing is validated, and nothing is built, then.
+      # The list is taken with `--no-configure-on-demand`: configured on demand, a module
+      # with plugins would not be configured for this task, and its upload would be
+      # missing from the list, passing for a version with nothing to validate.
+      #
+      # The Portal does not document which defects it reports for a validation request.
+      # It rejects a forbidden tag: on 2026-12-21, the validation of `jvm-tool-plugins`
+      # of `tool-base` `2.0.0-M1` failed with the tag `gradle`, and passed without it.
+      # Whether it rejects a version that the Portal already has is not known.
+      #
+      # The forbidden tags are also checked without asking the Portal. `checkPluginTags`
+      # is a part of `check`, so a pull request fails for them, with no credentials
+      # needed. Every upload depends on the task, too.
+      #
+      # The `-D` flags are the resolution budget of the publication below: when
+      # the plugins are validated, this is the invocation that resolves its
+      # configurations cold.
+      - name: Validate the publication to the Gradle Plugin Portal
+        if: steps.state.outputs.state == 'unpublished'
+        shell: bash
+        run: |
+          uploads=build/publication/portal-uploads.txt
+          ./gradlew :pluginPortalUploads --no-configure-on-demand --stacktrace \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000
+          if [ ! -f "$uploads" ]; then
+            echo "::error title=No list of Plugin Portal uploads::':pluginPortalUploads' has not written '$uploads'."
+            exit 1
+          fi
+          if [ ! -s "$uploads" ]; then
+            echo "This version uploads no plugin to the Gradle Plugin Portal, so there is nothing to validate."
+            exit 0
+          fi
+          if ./gradlew publishPlugins --validate-only -x test --continue --stacktrace \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000
+          then
+            exit 0
+          fi
+          title="Plugins not validated"
+          advice="The step validating the publication to the Gradle Plugin Portal has failed, before any upload: this run has uploaded nothing, and no file of the version is in a Maven repository, so the version can still be published. Fix what the failed task reports, such as the declaration of a plugin the Portal rejects, or re-run this workflow if the cause is not in the repository."
+          echo "::error title=$title::$advice"
+          {
+            echo "### $title"
+            echo
+            echo "$advice"
+            echo
+            echo "The output of the 'Validate the publication to the Gradle Plugin Portal' step tells which tasks failed."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOOGLE_APPLICATION_CREDENTIALS: ./maven-publisher.json
 
       - name: Publish artifacts to Maven
         id: publish
@@ -227,16 +318,23 @@ jobs:
         # `--continue` lets the remaining uploads finish when one of them fails, so that
         # a single rejected file leaves a single gap. The run still fails: a version with
         # a gap in any repository is replaced by the next one. The flag cannot upload part
-        # of a version that does not build, or lacks the credentials for a repository:
-        # every upload, to Maven or to the Gradle Plugin Portal, waits for all modules of
-        # `spinePublishing` to be built, and for all credentials to be checked (see
-        # `requireBeforeUploads` in `PublishingExts.kt`).
+        # of a version that does not build, lacks the credentials for a repository, or
+        # has a plugin with a tag the Gradle Plugin Portal forbids: every upload, to Maven
+        # or to the Portal, waits for all modules of `spinePublishing` to be built, and
+        # for all credentials and plugin tags to be checked (see `requireBeforeUploads`
+        # in `PublishingExts.kt`).
+        #
+        # The upload to the Portal is among these uploads, next to those it cannot undo.
+        # The step above has had the Portal validate the plugins, so a rejection here
+        # is left to what a validation does not cover, which may include a version
+        # the Portal already has, or to a failure of the upload.
         #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat
         #    the resolution budget the state check passes. This invocation
-        #    resolves configurations the state check left untouched, and the
-        #    dependency cache is still disabled.
+        #    resolves configurations the state check left untouched, unless
+        #    the validation above has resolved them, and the dependency cache
+        #    is still disabled.
         #  - `retry.max.attempts` and `retry.initial.backOff` raise the uploads to five
         #    attempts. By default, Gradle makes three attempts at a PUT that failed with
         #    a `429`, a `5xx` or a network error, waiting 1 and 2 seconds between them,
