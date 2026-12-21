@@ -24,6 +24,7 @@ import org.gradle.api.provider.MapProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 import org.gradle.plugin.devel.GradlePluginDevelopmentExtension
 import org.gradle.work.DisableCachingByDefault
 
@@ -52,7 +53,7 @@ import org.gradle.work.DisableCachingByDefault
  * The second check is not a task of this build because a module has one [uploadTaskName]
  * task, and in one invocation it either validates or uploads. A second task of that type
  * would take the classes of `com.gradle.plugin-publish`. They are not on the classpath
- * of `buildSrc`, and a plugin which is there cannot be requested with a version, as
+ * of `buildSrc`, and a plugin that is there cannot be requested with a version, as
  * the modules request this one.
  */
 internal object PluginPortal {
@@ -64,13 +65,13 @@ internal object PluginPortal {
     const val uploadTaskName = "publishPlugins"
 
     /**
-     * The ID of the Gradle plugin which adds the declarations of plugins to a project.
+     * The ID of the Gradle plugin that adds the declarations of plugins to a project.
      * `com.gradle.plugin-publish` applies it.
      */
     private const val pluginDevelopment = "java-gradle-plugin"
 
     /**
-     * Registers [CheckPluginTags] in each of the [published] projects that declares
+     * Registers [CheckPluginTags] in each of the [published] projects that declare
      * Gradle plugins, and [PluginPortalUploads] in the root project of [host].
      *
      * The uploads of the [published] projects [wait][requireBeforeUploads] for the checks
@@ -91,15 +92,15 @@ internal object PluginPortal {
 }
 
 /**
- * Fails if a Gradle plugin of the project declares a tag which the Gradle Plugin
+ * Fails if a Gradle plugin of the project declares a tag that the Gradle Plugin
  * Portal rejects.
  *
  * The Portal forbids the [tags][forbidden] that would describe every plugin it hosts.
  * The list comes from its response to an upload: "All forbidden tags are: 'gradle',
  * 'plugin'." `com.gradle.plugin-publish` does not check the tags itself.
  *
- * The tags are compared ignoring the case. It is not known whether the Portal does so.
- * A tag differing only in the case tells as little about a plugin, so nothing is lost
+ * The tags are compared ignoring case. It is not known whether the Portal does so.
+ * A tag differing only in case tells as little about a plugin, so nothing is lost
  * by rejecting it here.
  *
  * The task covers every published project that declares Gradle plugins, whether or not
@@ -122,7 +123,7 @@ abstract class CheckPluginTags : DefaultTask() {
         if (rejected.isEmpty()) {
             return
         }
-        val found = rejected.entries.joinToString { (plugin, declared) ->
+        val found = rejected.entries.joinToString(separator = "; ") { (plugin, declared) ->
             "`$plugin`: ${declared.quoted()}"
         }
         throw GradleException(
@@ -156,7 +157,7 @@ abstract class CheckPluginTags : DefaultTask() {
             val declarations =
                 project.extensions.getByType(GradlePluginDevelopmentExtension::class.java).plugins
             val task = project.tasks.register(taskName, CheckPluginTags::class.java) {
-                group = "verification"
+                group = LifecycleBasePlugin.VERIFICATION_GROUP
                 description = "Verifies that the plugins have no tag the Plugin Portal rejects"
                 tags.set(project.provider {
                     declarations.associate { (it.id ?: it.name) to it.tags.get().sorted() }
@@ -210,7 +211,9 @@ abstract class PluginPortalUploads : DefaultTask() {
         if (paths.isEmpty()) {
             logger.lifecycle("No task of this build uploads to the Gradle Plugin Portal.")
         } else {
-            logger.lifecycle("Uploading to the Gradle Plugin Portal: ${paths.joinToString()}.")
+            logger.lifecycle(
+                "Tasks uploading to the Gradle Plugin Portal: ${paths.joinToString()}."
+            )
         }
     }
 

@@ -94,3 +94,7 @@ publish it.
 - 2026-12-21 — committed as `e7c734ca`.
 - 2026-12-21 — the owner probed the Portal again: a validation rejects a version
   it already has. Comments, KDoc, and the advice of the step brought in line.
+- 2026-12-21 — pull request 864 opened. The should-fix suggestions of the pre-PR
+  reviewers applied: wording of the KDoc, the separator between plugins in
+  the message of `checkPluginTags`, the log line of `pluginPortalUploads`, and
+  the constant for the task group.
