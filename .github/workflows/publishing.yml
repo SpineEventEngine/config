@@ -252,9 +252,21 @@ jobs:
       # missing from the list, passing for a version with nothing to validate.
       #
       # The Portal does not document which defects it reports for a validation request.
-      # It rejects a forbidden tag: on 2026-12-21, the validation of `jvm-tool-plugins`
-      # of `tool-base` `2.0.0-M1` failed with the tag `gradle`, and passed without it.
-      # Whether it rejects a version that the Portal already has is not known.
+      # Two are known from validating the plugins of `tool-base` `2.0.0-M1` on 2026-12-21:
+      #
+      #  - A forbidden tag. The validation of `jvm-tool-plugins` failed with the tag
+      #    `gradle`, and passed without it.
+      #  - A version of a plugin that the Portal already has. The validation of
+      #    `gradle-root-plugin`, which an earlier run had uploaded, failed with "Plugin:
+      #    'io.spine.root', version: '2.0.0-M1' exists already."
+      #
+      # The second one stops a repeated run when the Portal has taken a plugin and no
+      # Maven repository has taken a file. The state check above lets such a version
+      # through, as it looks at the Maven repositories only. Without this step, the run
+      # would upload to the Maven repositories and then fail at the Portal, leaving
+      # the version published and not attested. Stopped here, it leaves the version
+      # unpublished. A re-run does not help: the way out is the next version, or
+      # switching the upload of that plugin off for this one.
       #
       # The forbidden tags are also checked without asking the Portal. `checkPluginTags`
       # is a part of `check`, so a pull request fails for them, with no credentials
@@ -286,7 +298,7 @@ jobs:
             exit 0
           fi
           title="Plugins not validated"
-          advice="The step validating the publication to the Gradle Plugin Portal has failed, before any upload: this run has uploaded nothing, and no file of the version is in a Maven repository, so the version can still be published. Fix what the failed task reports, such as the declaration of a plugin the Portal rejects, or re-run this workflow if the cause is not in the repository."
+          advice="The step validating the publication to the Gradle Plugin Portal has failed, before any upload: this run has uploaded nothing, and no file of the version is in a Maven repository, so the version can still be published. Fix what the failed task reports, such as the declaration of a plugin the Portal rejects, or re-run this workflow if the cause is not in the repository. If the Portal already has this version of a plugin, a re-run does not help: publish the next version, or switch the upload of that plugin off for this one."
           echo "::error title=$title::$advice"
           {
             echo "### $title"
@@ -326,8 +338,7 @@ jobs:
         #
         # The upload to the Portal is among these uploads, next to those it cannot undo.
         # The step above has had the Portal validate the plugins, so a rejection here
-        # is left to what a validation does not cover, which may include a version
-        # the Portal already has, or to a failure of the upload.
+        # is left to what a validation does not cover, or to a failure of the upload.
         #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat
