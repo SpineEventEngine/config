@@ -153,9 +153,10 @@ jobs:
       # `org.gradle.internal.repository.initial.backoff` (3 and 1000). The
       # `-D` flags below raise that to five attempts starting at 5 seconds,
       # waiting 5 + 10 + 20 + 40 seconds, 75 in all. The upload step sets
-      # longer waits for PUTs, through a different pair of properties. Those
+      # longer waits for publishing, through a different pair of properties. Those
       # (`org.gradle.internal.network.retry.*`) are read by
-      # `NetworkOperationBackOffAndRetry`, which wraps uploads. A GET is
+      # `NetworkOperationBackOffAndRetry`, which wraps the PUTs, and the GETs of
+      # the published `maven-metadata.xml`. A GET that resolves a dependency is
       # governed by the repository properties. Both pairs are internal system
       # properties, with no public replacement. Spent attempts fail the
       # build; the report step below then says to re-run the workflow.
@@ -338,10 +339,11 @@ jobs:
         # `JavaSystemPropertiesHttpTimeoutSettings` reads the timeout.
         #
         # `--info` makes Gradle log the retries of uploads: search the log for `before next
-        # retry`. The message names the file, but not the cause, which the time since the start
-        # of the upload suggests: a timeout takes 2 minutes, and an error response is
-        # usually quick. Gradle logs the cause at the `debug` level only, which must not
-        # be used here, as it may expose credentials.
+        # retry`. The message names the file, but not the cause. The time before it is only
+        # a clue. A failure in less than 2 minutes is not a socket timeout. A later one may be
+        # a timeout, which counts from the last data received and not from the start of
+        # the upload, or a slow error response. Gradle logs the cause at the `debug` level
+        # only, which must not be used here, as it may expose credentials.
         run: >-
           ./gradlew publish publicationChecksums -x test --continue --stacktrace --info
           -Dorg.gradle.internal.repository.max.tentatives=5
