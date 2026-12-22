@@ -34,6 +34,7 @@ set -euo pipefail
 # Version ordering matches the PR-side `VersionComparator`: `sort -V` for the numeric
 # release/snapshot cases, lower-cased so textual qualifiers compare case-insensitively,
 # with the separator between a qualifier and its number dropped (`M.9` is `M9`),
+# and the snapshots of a pre-release put before it (`M2-SNAPSHOT.1` < `M2`),
 # plus a special-case for "release versus its own pre-release" (see `version_gt`), and
 # the move off the snapshot line that `IncrementGuard.isIncrement` accepts (see `is_stale`).
 
@@ -123,10 +124,19 @@ parse_version() {
   return 1
 }
 
+# Rewrites a version so that `sort -V` orders it as `VersionComparator` does.
+# See `version_gt` for the differences this reconciles.
+normalize_version() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+    | sed -E -e 's/([a-z])[.-]([0-9])/\1\2/g' \
+             -e 's/(-.*[0-9])snapshot([^a-z]|$)/\1-snapshot\2/' \
+             -e 's/(-.*)[.-]snapshot([^a-z]|$)/\1~snapshot\2/'
+}
+
 # Is $1 strictly greater than $2, matching the PR-side `VersionComparator`?
 #
 # `sort -V` handles the numeric release/snapshot ordering, but diverges from
-# `VersionComparator` in four ways, all reconciled here:
+# `VersionComparator` in five ways, all reconciled here:
 #   * a release outranks its own pre-release (`2.0.0` > `2.0.0-SNAPSHOT.100`),
 #     which `sort -V` reverses — handled by the special-case below; and
 #   * textual qualifiers are compared case-insensitively (`rc` < `SNAPSHOT`),
@@ -136,6 +146,11 @@ parse_version() {
 #     digit, so `M.9`, `M-9`, and `M9` are the same version, whereas `sort -V`
 #     compares the separator as text (ranking `m.9` above `m10`) — handled by
 #     dropping a `.` or `-` between a letter and a digit before `sort -V`; and
+#   * the snapshots of a pre-release precede it (`M2-SNAPSHOT.1` < `M2`), whereas
+#     `sort -V` ranks the longer version higher — handled by joining `snapshot` to
+#     a preceding qualifier with `~`, which `sort -V` puts before anything else,
+#     even the end of a line. The separator may be absent after a digit
+#     (`M2SNAPSHOT.1`), where `VersionComparator` splits the qualifier anyway; and
 #   * a number compares by its value, so `M09` is `M9`, whereas `sort -V` breaks
 #     such a tie by comparing the whole lines as text (ranking `m9` above `m09`) —
 #     handled by `-s`, which keeps a tie in input order, `$la` first, so it never
@@ -155,21 +170,22 @@ version_gt() {
     [ "$a" != "$a_rel" ] && [ "$b" = "$b_rel" ] && return 1
   fi
   local la lb
-  la=$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
-  lb=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]' | sed -E 's/([a-z])[.-]([0-9])/\1\2/g')
+  la=$(normalize_version "$a")
+  lb=$(normalize_version "$b")
   [ "$la" = "$lb" ] && return 1
   [ "$(printf '%s\n%s\n' "$la" "$lb" | sort -s -V | tail -n1)" = "$la" ]
 }
 
 # Is $1 a milestone or a release candidate of the release whose snapshot line $2
-# belongs to (`2.0.0-M1` over `2.0.0-SNAPSHOT.478`)? Mirrors
+# belongs to (`2.0.0-M1` over `2.0.0-SNAPSHOT.478`), or a snapshot of such
+# a pre-release (`2.0.0-M1-SNAPSHOT.001`)? Mirrors
 # `IncrementGuard.leavesSnapshotLine`: such a version follows every snapshot of its
 # release, though `VersionComparator` and `sort -V` both rank `M` and `RC` below
 # `SNAPSHOT`.
 leaves_snapshot_line() {
   local release="${2%%-*}"
   case "$2" in "$release-SNAPSHOT."*) ;; *) return 1 ;; esac
-  printf '%s\n' "$1" | grep -qE "^${release//./\\.}-(M|RC)[0-9]+\$"
+  printf '%s\n' "$1" | grep -qE "^${release//./\\.}-(M|RC)[0-9]+(-SNAPSHOT[.-][0-9]+)?\$"
 }
 
 # Returns 0 (stale) when head is not an increment over base, as
