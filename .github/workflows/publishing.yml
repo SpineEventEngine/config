@@ -205,9 +205,80 @@ jobs:
         env:
           GRADLE_PORTAL_CREDENTIALS_KEY: ${{ secrets.GRADLE_PORTAL_CREDENTIALS_KEY }}
 
+      # The key and the secret of the Gradle Plugin Portal become Gradle properties,
+      # which is where `com.gradle.plugin-publish` looks for them.
       - name: Append Gradle properties
         if: steps.state.outputs.state == 'unpublished'
         run: cat ./gradle-plugin-portal.secret.properties >> ./gradle.properties
+
+      # Asks the Gradle Plugin Portal whether it accepts the plugins of this version,
+      # before anything is uploaded anywhere.
+      #
+      # The publication below uploads to the Portal and to the Maven repositories in one
+      # invocation. A plugin that the Portal rejects there leaves the version in the Maven
+      # repositories, where it is immutable, with the run failed and nothing attested.
+      # No re-run can complete such a version. Rejected here, it stays unpublished.
+      #
+      # With `--validate-only`, `publishPlugins` sends the Portal the declaration of each
+      # plugin, and uploads nothing. The Portal rejects a forbidden tag, and a version of
+      # a plugin that it already has. It has one when an earlier run got a plugin to
+      # the Portal and no file to a Maven repository, which the state check above takes
+      # for unpublished. A re-run does not help then: publish the next version, or switch
+      # the upload of that plugin off for this one.
+      #
+      # About the commands:
+      #
+      #  - `--validate-only` must follow the bare task name, which selects the task of
+      #    every module. After a task path, it applies to that task alone, and the tasks
+      #    named before it upload.
+      #  - `pluginPortalUploads` lists the enabled `publishPlugins` tasks. The list is
+      #    empty in a repository without plugins, where Gradle would fail on the task
+      #    name, and for a snapshot, whose upload a module disables. Nothing is validated,
+      #    and nothing is built, then.
+      #  - `--no-configure-on-demand` keeps a module with plugins in that list.
+      #  - The `-D` flags repeat the resolution budget of the state check.
+      #
+      # `publishPlugins` waits for what every upload waits for (see `requireBeforeUploads`
+      # in `PublishingExts.kt`). So, this step builds all modules of `spinePublishing`,
+      # which the publication below then finds built, and it needs the credentials of
+      # the Maven repositories. See `PluginPortal.kt` for why the validation is a step
+      # of the workflow, not a task of the build.
+      - name: Validate the publication to the Gradle Plugin Portal
+        if: steps.state.outputs.state == 'unpublished'
+        shell: bash
+        run: |
+          uploads=build/publication/portal-uploads.txt
+          ./gradlew :pluginPortalUploads --no-configure-on-demand --stacktrace \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000
+          if [ ! -f "$uploads" ]; then
+            echo "::error title=No list of Plugin Portal uploads::':pluginPortalUploads' has not written '$uploads'."
+            exit 1
+          fi
+          if [ ! -s "$uploads" ]; then
+            echo "This version uploads no plugin to the Gradle Plugin Portal, so there is nothing to validate."
+            exit 0
+          fi
+          if ./gradlew publishPlugins --validate-only -x test --continue --stacktrace \
+            -Dorg.gradle.internal.repository.max.tentatives=5 \
+            -Dorg.gradle.internal.repository.initial.backoff=5000
+          then
+            exit 0
+          fi
+          title="Plugins not validated"
+          advice="The step validating the publication to the Gradle Plugin Portal has failed, before any upload: this run has uploaded nothing, and no file of the version is in a Maven repository, so the version can still be published. Fix what the failed task reports, such as the declaration of a plugin the Portal rejects, or re-run this workflow if the cause is not in the repository. If the Portal already has this version of a plugin, a re-run does not help: publish the next version, or switch the upload of that plugin off for this one."
+          echo "::error title=$title::$advice"
+          {
+            echo "### $title"
+            echo
+            echo "$advice"
+            echo
+            echo "The output of the 'Validate the publication to the Gradle Plugin Portal' step tells which tasks failed."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOOGLE_APPLICATION_CREDENTIALS: ./maven-publisher.json
 
       - name: Publish artifacts to Maven
         id: publish
@@ -227,16 +298,21 @@ jobs:
         # `--continue` lets the remaining uploads finish when one of them fails, so that
         # a single rejected file leaves a single gap. The run still fails: a version with
         # a gap in any repository is replaced by the next one. The flag cannot upload part
-        # of a version that does not build, or lacks the credentials for a repository:
-        # every upload, to Maven or to the Gradle Plugin Portal, waits for all modules of
-        # `spinePublishing` to be built, and for all credentials to be checked (see
-        # `requireBeforeUploads` in `PublishingExts.kt`).
+        # of a version that does not build, lacks the credentials for a repository, or
+        # has a plugin with a tag the Gradle Plugin Portal forbids: every upload, to Maven
+        # or to the Portal, waits for all modules of `spinePublishing` to be built, and
+        # for all credentials and plugin tags to be checked (see `requireBeforeUploads`
+        # in `PublishingExts.kt`).
+        #
+        # The upload to the Portal is among these uploads. The step above has had
+        # the Portal validate the plugins, so it is not expected to reject them here.
         #
         # The `-D` flags apply to this invocation only:
         #  - `repository.max.tentatives` and `repository.initial.backoff` repeat
         #    the resolution budget the state check passes. This invocation
-        #    resolves configurations the state check left untouched, and the
-        #    dependency cache is still disabled.
+        #    resolves configurations the state check left untouched, unless
+        #    the validation above has resolved them, and the dependency cache
+        #    is still disabled.
         #  - `retry.max.attempts` and `retry.initial.backOff` raise the uploads to five
         #    attempts. By default, Gradle makes three attempts at a PUT that failed with
         #    a `429`, a `5xx` or a network error, waiting 1 and 2 seconds between them,
