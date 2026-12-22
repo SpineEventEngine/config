@@ -512,7 +512,7 @@ abstract class PublicationState : DefaultTask() {
          * the project publishes to a remote repository.
          *
          * Leaves out the repositories to which the project [disables][disabledUploads]
-         * uploading a publication.
+         * uploading a publication. A publication with no repository left is not added.
          */
         private fun PublicationState.collect(project: Project) {
             val repositories = project.remoteRepositories()

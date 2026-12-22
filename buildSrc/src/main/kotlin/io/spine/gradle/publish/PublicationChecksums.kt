@@ -55,7 +55,7 @@ import org.gradle.api.tasks.TaskProvider
  * using the fixed names `pom-default.xml` and `module.json`. Only the publication
  * knows how these map onto published names.
  *
- * A publication that is [not uploaded anywhere][isLocalOnly] is left out of the manifest:
+ * A publication [with all its uploads disabled][isLocalOnly] is left out of the manifest:
  * attesting its files would make a claim about artifacts nobody can obtain. They are still
  * built before any upload starts, as a part of the build that must succeed.
  *
@@ -307,7 +307,7 @@ private fun Project.attestationSources(): MutableList<Provider<RegularFile>> {
  * Returns the digest of every file this project publishes, keyed by the name
  * under which the file is published.
  *
- * The publications available from Maven Local [only][isLocalOnly] are left out.
+ * The [local-only][isLocalOnly] publications are left out.
  *
  * Two artifacts of one project resolving to the same published name fail the
  * build: keeping either one silently drops the other from the attestation.
