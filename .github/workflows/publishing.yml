@@ -152,10 +152,11 @@ jobs:
       # and 2 seconds: `org.gradle.internal.repository.max.tentatives` and
       # `org.gradle.internal.repository.initial.backoff` (3 and 1000). The
       # `-D` flags below raise that to five attempts starting at 5 seconds,
-      # waiting 5 + 10 + 20 + 40 seconds, 75 in all. The upload step allows
-      # the same wait for PUTs, through a different pair of properties. Those
+      # waiting 5 + 10 + 20 + 40 seconds, 75 in all. The upload step sets
+      # longer waits for publishing, through a different pair of properties. Those
       # (`org.gradle.internal.network.retry.*`) are read by
-      # `NetworkOperationBackOffAndRetry`, which wraps uploads. A GET is
+      # `NetworkOperationBackOffAndRetry`, which wraps the PUTs, and the GETs of
+      # the published `maven-metadata.xml`. A GET that resolves a dependency is
       # governed by the repository properties. Both pairs are internal system
       # properties, with no public replacement. Spent attempts fail the
       # build; the report step below then says to re-run the workflow.
@@ -317,11 +318,14 @@ jobs:
         #    attempts. By default, Gradle makes three attempts at a PUT that failed with
         #    a `429`, a `5xx` or a network error, waiting 1 and 2 seconds between them,
         #    too briefly to outlast the throttling of the registry. Five attempts starting
-        #    at 5 seconds wait 5 + 10 + 20 + 40 seconds between them, 75 seconds in all.
+        #    at 30 seconds wait 30 + 60 + 120 + 240 seconds between them, 7.5 minutes in all.
         #    The cost: a retry of a PUT that the registry stored, at least in part, but
         #    whose response was lost, fails as an overwrite: with a `400` at Artifact
-        #    Registry, and a `409` at GitHub Packages. Gradle logs the first failure at
-        #    the `info` level only, so the log of the run shows just the `400` or the `409`.
+        #    Registry, and a `409` at GitHub Packages.
+        #  - `http.socketTimeout` makes such retries rarer. It is how long Gradle waits for
+        #    a silent server before it gives up on a request, 30 seconds by default. GitHub
+        #    Packages at times stays silent for longer than that after a PUT, and the retry
+        #    may then get the `409`. The timeout also applies to the downloads.
         #  - `publish.checksums.insecure` skips the `.sha256` and `.sha512` files
         #    uploaded next to each artifact. Neither Gradle nor Maven reads them when
         #    resolving, and a failure to upload them only logs a misleading "doesn't
@@ -329,15 +333,24 @@ jobs:
         #    the attestation carries the SHA-256 digests computed by
         #    `publicationChecksums`.
         #
-        # All five are internal Gradle system properties, with no public replacement.
+        # All six are internal Gradle system properties, with no public replacement.
         # `ErrorHandlingModuleComponentRepository` reads the `repository` pair.
         # `NetworkOperationBackOffAndRetry` reads the `retry` pair.
+        # `JavaSystemPropertiesHttpTimeoutSettings` reads the timeout.
+        #
+        # `--info` makes Gradle log the retries of uploads: search the log for `before next
+        # retry`. The message names the file, but not the cause. The time before it is only
+        # a clue. A failure in less than 2 minutes is not a socket timeout. A later one may be
+        # a timeout, which counts from the last data received and not from the start of
+        # the upload, or a slow error response. Gradle logs the cause at the `debug` level
+        # only, which must not be used here, as it may expose credentials.
         run: >-
-          ./gradlew publish publicationChecksums -x test --continue --stacktrace
+          ./gradlew publish publicationChecksums -x test --continue --stacktrace --info
           -Dorg.gradle.internal.repository.max.tentatives=5
           -Dorg.gradle.internal.repository.initial.backoff=5000
           -Dorg.gradle.internal.network.retry.max.attempts=5
-          -Dorg.gradle.internal.network.retry.initial.backOff=5000
+          -Dorg.gradle.internal.network.retry.initial.backOff=30000
+          -Dorg.gradle.internal.http.socketTimeout=120000
           -Dorg.gradle.internal.publish.checksums.insecure=true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
