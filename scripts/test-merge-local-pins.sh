@@ -23,8 +23,8 @@ set -eo pipefail
 # a newer pin in the consumer and in `config`; snapshot numbers that compare as numbers;
 # milestones, release candidates, and releases; a milestone against a snapshot of its
 # release, both ways; values that read as no version; a pin only `config` has; nested
-# objects; modifiers; comments and raw strings; CRLF line endings; strings that are not
-# versions; `config`'s structural changes; a second run; every pin of `config`'s own
+# objects; modifiers; comments and raw strings; CRLF line endings; build metadata;
+# strings that are not versions; `config`'s structural changes; a second run; every pin of `config`'s own
 # `local/` files; and the arguments. Then the real `migrate` runs against a fake `config`
 # and must keep the consumer's pins and stage `config`'s other changes. That run follows
 # `scripts/test-migrate-ide-files.sh`: read its header for why `adopt-shared-agents` is
@@ -90,6 +90,7 @@ pair ReleaseInConfig "2.0.0-RC1"           "2.0.0"
 pair ReleaseInConsumer "2.0.0"             "2.0.0-SNAPSHOT.500"
 pair Unreadable      "2.0.0-local"         "2.0.0-SNAPSHOT.480"
 pair Template        "\$customVersion"     "2.0.0-SNAPSHOT.480"
+pair BuildMetadata   "2.0.0-SNAPSHOT.5"    "2.0.0+build.1"
 
 # `config` adds a pin, an artifact, KDoc, and an import; renames one constant; drops
 # another. The consumer's newer pin must come through the rest unchanged.
@@ -182,6 +183,23 @@ object Compiler : Dependency() {
     internal val dogfoodingVersion: String = "2.0.0-SNAPSHOT.111"
     override val docsVersion = "2.0.0-SNAPSHOT.111" // The docs.
     const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHOT.354"
+}
+EOF
+
+# Block comments after a pin on either side, and one that closes before a pin.
+put "$consumer" BlockComment.kt <<'EOF'
+object BlockComment {
+    const val version = "2.0.0-M1" /* Keep the milestone. */
+    const val other = "2.0.0-SNAPSHOT.479"
+    /* A note
+       that ends here. */ const val after = "1.0.1"
+}
+EOF
+put "$target" BlockComment.kt <<'EOF'
+object BlockComment {
+    const val version = "2.0.0-SNAPSHOT.477"
+    const val other = "2.0.0-SNAPSHOT.477" /* The pin. */
+    const val after = "1.0.0"
 }
 EOF
 
@@ -298,6 +316,14 @@ holds Unreadable      "$(v 2.0.0-local)"         "a value that reads as no versi
 said "$err" "WARNING: cannot read the consumer's Unreadable.version = '2.0.0-local'" 1
 holds Template        "$(v "\$customVersion")"   "a template value is kept"
 said "$err" "Template.version" 1
+holds BuildMetadata   "$(v 2.0.0-SNAPSHOT.5)"    "a value with build metadata in config is not taken"
+said "$err" "WARNING: cannot read the consumer's BuildMetadata.version = '2.0.0-SNAPSHOT.5'" 1
+
+holds BlockComment '    const val version = "2.0.0-M1"' "a block comment after the consumer's pin"
+holds BlockComment '    const val other = "2.0.0-SNAPSHOT.479" /* The pin. */' \
+                   "a block comment after config's pin"
+holds BlockComment '    const val after = "1.0.1"' "a pin after a block comment closes"
+said "$out" "Kept the consumer's BlockComment." 3
 
 if cmp -s "$work/Base-expected.kt" "$target/Base.kt"; then
   pass "Base: config's structure comes through with the consumer's newer pin"

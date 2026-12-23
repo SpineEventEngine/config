@@ -74,14 +74,18 @@ trap 'rm -rf "$work"' EXIT
 # literal, outside comments. `KEY` is the dotted names of the enclosing objects and
 # classes, then the name of the `val`; a `val` outside them is keyed as `FILE:NAME`.
 #
-# To follow the nesting, each line is scanned with its string and character literals
-# and comments removed, so a brace inside one is not counted. A block comment and a raw
-# string (`"""`) may span lines, and a `val` inside either is not read. A declaration's
-# name is held until the next `{`, which opens its body.
+# One scan of each line yields two readings. A declaration is read from the line with
+# its comments removed, so a comment before or after it does not hide it. The nesting
+# is followed in the code alone, with the string and character literals removed as
+# well, so a brace inside one is not counted. A block comment and a raw string (`"""`)
+# may span lines, and a `val` inside either is not read. A declaration's name is held
+# until the next `{`, which opens its body.
 # shellcheck disable=SC2016  # The program is for `awk`, not this shell.
 read_pins='
-function code_of(line,    out, i, n, c, pair, quote) {
-  out = ""; n = length(line); i = 1
+# Returns the code of `line` without literals and comments, and sets `text` to the line
+# without comments.
+function code_of(line,    out, i, n, c, pair, quote, start) {
+  out = ""; text = ""; n = length(line); i = 1
   while (i <= n) {
     c = substr(line, i, 1); pair = substr(line, i, 2)
     if (raw) {
@@ -98,16 +102,17 @@ function code_of(line,    out, i, n, c, pair, quote) {
     if (pair == "/*") { comment++; i += 2; continue }
     if (substr(line, i, 3) == "\"\"\"") { raw = 1; i += 3; continue }
     if (c == "\"" || c == "\047") {
-      quote = c; i++
+      quote = c; start = i; i++
       while (i <= n) {
         c = substr(line, i, 1)
         if (c == "\\") { i += 2; continue }
         i++
         if (c == quote) break
       }
+      text = text substr(line, start, i - start)
       continue
     }
-    out = out c; i++
+    out = out c; text = text c; i++
   }
   return out
 }
@@ -123,16 +128,15 @@ BEGIN { comment = 0; raw = 0; depth = 0; top = 0; pending = "" }
 {
   line = $0
   sub(/\r$/, "", line)  # A checkout with CRLF line endings, as on Windows.
-  hidden = comment > 0 || raw
   code = code_of(line)
 
-  if (!hidden && line ~ /^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(:[ \t]*String[ \t]*)?=[ \t]*"[^"]*"[ \t]*(\/\/.*)?$/) {
+  if (text ~ /^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(:[ \t]*String[ \t]*)?=[ \t]*"[^"]*"[ \t]*$/) {
     # The name follows the first `val`: a trailing comment may name another one, and
     # a name may end with `val` itself.
     name = code
     sub(/^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+/, "", name)
     sub(/[^A-Za-z0-9_].*$/, "", name)
-    value = line; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
+    value = text; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
     key = (top > 0) ? path() name : file ":" name
     printf "%s\t%d\t%s\n", key, NR, value
   }
@@ -158,9 +162,11 @@ BEGIN { comment = 0; raw = 0; depth = 0; top = 0; pending = "" }
 '
 
 # Tells whether `$1` reads as a version: numbers separated by dots, with an optional
-# qualifier. Only `config`'s values are tested, to tell its pins from other strings.
+# qualifier and build metadata, as in `2.0.0-M1+build.7`. Only `config`'s values are
+# tested, to tell its pins from other strings. A value this passes but `parse_version`
+# rejects keeps the consumer's, with a warning.
 looks_like_version() {
-  local version_re='^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.-]+)?$'
+  local version_re='^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.-]+)?(\+[A-Za-z0-9.-]+)?$'
   [[ $1 =~ $version_re ]]
 }
 
