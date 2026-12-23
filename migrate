@@ -426,17 +426,20 @@ if [ "$IS_JVM" = "true" ]; then
     fi
 
     # Save the consumer's pins of Spine's own artifacts, which `cp -R` overwrites
-    # with the versions `config` last recorded. They are merged back below.
+    # with the versions `config` last recorded. They are merged back below. A save
+    # that fails, even in part, is dropped, so nothing is merged from it.
     LOCAL_PINS="../buildSrc/src/main/kotlin/io/spine/dependency/local"
     PINS_TMP=""
     if [ -d "$LOCAL_PINS" ]; then
       if ! PINS_TMP=$(mktemp -d -t local-pins.XXXXXX) || [ -z "$PINS_TMP" ]; then
         PINS_TMP=""
+      elif ! cp -a "$LOCAL_PINS/." "$PINS_TMP/"; then
+        rm -rf "$PINS_TMP"
+        PINS_TMP=""
+      fi
+      if [ -z "$PINS_TMP" ]; then
         echo "WARNING: could not save the pins in \`dependency/local\`;" \
              "config's versions replace them; check them with \`git diff\`." >&2
-      elif ! cp -a "$LOCAL_PINS/." "$PINS_TMP/"; then
-        echo "WARNING: could not save every pin in \`dependency/local\`;" \
-             "check its versions with \`git diff\`." >&2
       fi
     fi
 

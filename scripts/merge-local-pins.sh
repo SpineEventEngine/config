@@ -127,7 +127,11 @@ BEGIN { comment = 0; raw = 0; depth = 0; top = 0; pending = "" }
   code = code_of(line)
 
   if (!hidden && line ~ /^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(:[ \t]*String[ \t]*)?=[ \t]*"[^"]*"[ \t]*(\/\/.*)?$/) {
-    name = line; sub(/^.*val[ \t]+/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
+    # The name follows the first `val`: a trailing comment may name another one, and
+    # a name may end with `val` itself.
+    name = code
+    sub(/^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+/, "", name)
+    sub(/[^A-Za-z0-9_].*$/, "", name)
     value = line; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
     key = (top > 0) ? path() name : file ":" name
     printf "%s\t%d\t%s\n", key, NR, value

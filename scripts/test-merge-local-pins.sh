@@ -185,6 +185,20 @@ object Compiler : Dependency() {
 }
 EOF
 
+# A trailing comment that names another `val`, and a name that ends with `val`.
+put "$consumer" Trailing.kt <<'EOF'
+object Trailing {
+    const val version = "2.0.0-SNAPSHOT.479"
+    const val interval = "2.0.0-SNAPSHOT.479"
+}
+EOF
+put "$target" Trailing.kt <<'EOF'
+object Trailing {
+    const val version = "2.0.0-SNAPSHOT.477" // Keep in sync with val versionForBuildScript.
+    const val interval = "2.0.0-SNAPSHOT.477"
+}
+EOF
+
 # A commented-out pin, and braces in strings and comments, must not count; neither
 # must a pin or a comment opener inside a raw string.
 put "$consumer" Commented.kt <<'EOF'
@@ -307,6 +321,13 @@ holds Compiler '    override val docsVersion = "2.0.0-SNAPSHOT.120" // The docs.
 holds Compiler '    const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHOT.354"' \
                "a coordinate is not a pin"
 
+holds Trailing \
+  '    const val version = "2.0.0-SNAPSHOT.479" // Keep in sync with val versionForBuildScript.' \
+  "a pin is named by its declaration, not by its trailing comment"
+holds Trailing '    const val interval = "2.0.0-SNAPSHOT.479"' "a name may end with val"
+said "$out" "Kept the consumer's Trailing.version = 2.0.0-SNAPSHOT.479" 1
+said "$out" "Kept the consumer's Trailing.interval = 2.0.0-SNAPSHOT.479" 1
+
 holds Commented '    const val version = "1.0.0"' "a commented-out pin is not read"
 holds Commented '    const val after = "1.0.1"' \
                 "braces in strings and comments do not move the nesting"
@@ -411,21 +432,32 @@ else
   f-ail "migrate staged an unexpected change"; printf '%s\n' "$staged" >&2
 fi
 
-# Without a temporary directory, `migrate` cannot save the pins: it must say so, and must
-# not copy them anywhere else. A stub `mktemp` fails for that directory alone: the one of
-# macOS ignores `TMPDIR` when given `-t`.
-real_mktemp="$(command -v mktemp)"
-mkdir -p "$work/stub-bin"
-printf '#!/usr/bin/env bash\ncase "$*" in *local-pins*) exit 1 ;; esac\nexec %q "$@"\n' \
-  "$real_mktemp" > "$work/stub-bin/mktemp"
-chmod +x "$work/stub-bin/mktemp"
-( cd "$fake_config" && PATH="$work/stub-bin:$PATH" bash migrate ) > "$work/migrate-2.log" 2>&1 \
-  || true
-if grep -Fq "WARNING: could not save the pins in \`dependency/local\`" "$work/migrate-2.log"; then
-  pass "migrate warns when it cannot save the pins"
-else
-  f-ail "migrate did not warn that it could not save the pins"; cat "$work/migrate-2.log" >&2
-fi
+# A save that fails, even in part, must be reported and merge nothing: the consumer gets
+# `config`'s versions, as before the merge existed. Each case starts from the consumer's
+# committed file and runs `migrate` with a stub of `$1` on the `PATH`, whose body `$2`
+# fails for the directory of the saved pins alone.
+failed_save() {
+  local tool="$1" body="$2" bin="$work/stub-$1" log="$work/migrate-$1.log"
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\n%s\n' "$body" > "$bin/$tool"
+  chmod +x "$bin/$tool"
+  git -C "$project" checkout -q HEAD -- "$local_dir/Validation.kt"
+  ( cd "$fake_config" && PATH="$bin:$PATH" bash migrate ) > "$log" 2>&1 || true
+  if grep -Fq "WARNING: could not save the pins in \`dependency/local\`" "$log" \
+     && grep -Fxq '    const val version = "2.0.0-SNAPSHOT.480"' "$merged" \
+     && ! grep -Fq "Kept the consumer's" "$log"; then
+    pass "a failing \`$tool\` is reported, and nothing is merged"
+  else
+    f-ail "a failing \`$tool\` was not handled"; cat "$merged" "$log" >&2
+  fi
+}
+
+# The `mktemp` of macOS ignores `TMPDIR` when given `-t`, hence a stub.
+failed_save mktemp "case \"\$*\" in *local-pins*) exit 1 ;; esac
+exec $(printf %q "$(command -v mktemp)") \"\$@\""
+# A copy that fails after it has written files.
+failed_save cp "$(printf %q "$(command -v cp)") \"\$@\" || exit
+case \"\$*\" in *local-pins*) exit 1 ;; esac"
 
 if [ "$fail" -ne 0 ]; then
   echo "Some checks failed." >&2
