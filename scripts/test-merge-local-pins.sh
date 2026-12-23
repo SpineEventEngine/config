@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+
+# Copyright 2026 CodeMatters, Lda.
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
+# except in compliance with the License. You may obtain a copy of the License at
+#
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under
+# the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+# either express or implied. See the License for the specific language governing permissions
+# and limitations under the License.
+
+set -eo pipefail
+
+# Regression checks for `scripts/merge-local-pins.sh`, which keeps a consumer's newer pins
+# in `buildSrc/src/main/kotlin/io/spine/dependency/local/` when `migrate` copies `config`'s
+# `buildSrc` over the consumer's.
+#
+# The script runs on pairs of fixture files: the consumer's copy as it was before the
+# copy, and `config`'s copy as the copy left it. The checks cover a newer pin in the
+# consumer and in `config`; snapshot numbers that compare as numbers; milestones, release
+# candidates, and releases; a milestone against a snapshot of its release, both ways;
+# values that read as no version; a pin only `config` has; nested objects; modifiers;
+# comments; strings that are not versions; `config`'s structural changes; a second run;
+# and the arguments. Then the real `migrate` runs against a fake `config` and must keep
+# the consumer's pins and stage them. That run follows `scripts/test-migrate-ide-files.sh`:
+# read its header for why `adopt-shared-agents` is stubbed and why
+# `cp: No such file or directory` noise in the captured log is expected.
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+config_dir="$(cd "$script_dir/.." && pwd)"
+merge="$config_dir/scripts/merge-local-pins.sh"
+
+fail=0
+pass() { echo "PASS: $1"; }
+f-ail() { echo "FAIL: $1" >&2; fail=1; }
+
+for required in migrate scripts/merge-local-pins.sh scripts/remove-retired-buildsrc.sh \
+                scripts/update-gitignore.sh scripts/migrate-publish-api-docs.sh .gitignore; do
+  [ -f "$config_dir/$required" ] \
+    || { echo "FAIL: cannot find '$required' under $config_dir" >&2; exit 1; }
+done
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+consumer="$work/consumer"
+target="$work/target"
+mkdir -p "$consumer" "$target"
+
+# Writes standard input to the file `$2` of the directory `$1`.
+put() {
+  mkdir -p "$1"
+  cat > "$1/$2"
+}
+
+# Writes an object `$2` with the `val` lines that follow to the file `$2.kt` of `$1`.
+object_file() {
+  local dir="$1" name="$2"
+  shift 2
+  { printf 'package io.spine.dependency.local\n\nobject %s {\n' "$name"
+    printf '    %s\n' "$@"
+    printf '}\n'
+  } | put "$dir" "$name.kt"
+}
+
+# Each case is one object: the consumer's pin, then `config`'s.
+pair() {
+  object_file "$consumer" "$1" "const val version = \"$2\""
+  object_file "$target" "$1" "const val version = \"$3\""
+}
+
+pair ConsumerNewer   "2.0.0-SNAPSHOT.479"  "2.0.0-SNAPSHOT.477"
+pair ConfigNewer     "2.0.0-SNAPSHOT.470"  "2.0.0-SNAPSHOT.480"
+pair Same            "2.0.0-SNAPSHOT.480"  "2.0.0-SNAPSHOT.480"
+pair ConsumerNumeric "2.0.0-SNAPSHOT.1000" "2.0.0-SNAPSHOT.999"
+pair ConfigNumeric   "2.0.0-SNAPSHOT.999"  "2.0.0-SNAPSHOT.1000"
+pair Milestone       "2.0.0-M1"            "2.0.0-SNAPSHOT.477"
+pair BackToSnapshots "2.0.0-SNAPSHOT.479"  "2.0.0-M1"
+pair ProtoTap        "2.0.0-M1"            "0.17.5"
+pair OlderRelease    "1.9.0"               "2.0.0-SNAPSHOT.10"
+pair CandidateInConfig "2.0.0-M1"          "2.0.0-RC1"
+pair CandidateInConsumer "2.0.0-RC1"       "2.0.0-M2"
+pair MilestoneNumber "2.0.0-M10"           "2.0.0-M9"
+pair ReleaseInConfig "2.0.0-RC1"           "2.0.0"
+pair ReleaseInConsumer "2.0.0"             "2.0.0-SNAPSHOT.500"
+pair Unreadable      "2.0.0-local"         "2.0.0-SNAPSHOT.480"
+pair Template        "\$customVersion"     "2.0.0-SNAPSHOT.480"
+
+# `config` adds a pin, an artifact, KDoc, and an import; renames one constant; drops
+# another. The consumer's newer pin must come through the rest unchanged.
+put "$consumer" Base.kt <<'EOF'
+package io.spine.dependency.local
+
+@Suppress("ConstPropertyName")
+object Base {
+    const val group = Spine.group
+    const val version = "2.0.0-SNAPSHOT.470"
+    const val versionForBuildScript = "2.0.0-SNAPSHOT.479"
+    const val lib = "$group:spine-base:$version"
+    const val oldName = "$group:spine-old:$version"
+    const val retired = "$group:spine-retired:$version"
+}
+EOF
+put "$target" Base.kt <<'EOF'
+package io.spine.dependency.local
+
+import io.spine.dependency.Dependency
+
+/**
+ * Spine Base library.
+ */
+@Suppress("ConstPropertyName")
+object Base {
+    const val group = Spine.group
+    const val version = "2.0.0-SNAPSHOT.480"
+    const val versionForBuildScript = "2.0.0-SNAPSHOT.477"
+    const val newPin = "2.0.0-SNAPSHOT.300"
+    const val lib = "$group:spine-base:$version"
+    const val newName = "$group:spine-old:$version"
+    const val annotations = "$group:spine-annotations:$version"
+}
+EOF
+put "$work" Base-expected.kt <<'EOF'
+package io.spine.dependency.local
+
+import io.spine.dependency.Dependency
+
+/**
+ * Spine Base library.
+ */
+@Suppress("ConstPropertyName")
+object Base {
+    const val group = Spine.group
+    const val version = "2.0.0-SNAPSHOT.480"
+    const val versionForBuildScript = "2.0.0-SNAPSHOT.479"
+    const val newPin = "2.0.0-SNAPSHOT.300"
+    const val lib = "$group:spine-base:$version"
+    const val newName = "$group:spine-old:$version"
+    const val annotations = "$group:spine-annotations:$version"
+}
+EOF
+
+# A nested object holds a pin of the same name as the outer one.
+put "$consumer" ToolBase.kt <<'EOF'
+object ToolBase {
+    const val version = "2.0.0-SNAPSHOT.450"
+    const val archive = "$group:archive:$version"
+    object JavadocFilter {
+        const val version = "2.0.0-SNAPSHOT.80"
+    }
+}
+EOF
+put "$target" ToolBase.kt <<'EOF'
+object ToolBase {
+    const val version = "2.0.0-SNAPSHOT.461"
+    const val archive = "$group:archive:$version"
+    object JavadocFilter {
+        const val version = "2.0.0-SNAPSHOT.75"
+    }
+}
+EOF
+
+# Pins declared with modifiers or a type, and a coordinate that merely ends with a version.
+put "$consumer" Compiler.kt <<'EOF'
+object Compiler : Dependency() {
+    override val version: String
+    private const val fallbackVersion = "2.0.0-M1"
+    internal val dogfoodingVersion: String = "2.0.0-SNAPSHOT.120"
+    override val docsVersion = "2.0.0-SNAPSHOT.120" // The docs.
+    const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHOT.400"
+}
+EOF
+put "$target" Compiler.kt <<'EOF'
+object Compiler : Dependency() {
+    override val version: String
+    private const val fallbackVersion = "2.0.0-SNAPSHOT.111"
+    internal val dogfoodingVersion: String = "2.0.0-SNAPSHOT.111"
+    override val docsVersion = "2.0.0-SNAPSHOT.111" // The docs.
+    const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHOT.354"
+}
+EOF
+
+# A commented-out pin, and braces in strings and comments, must not count.
+put "$consumer" Commented.kt <<'EOF'
+object Commented {
+    /*
+    const val version = "9.9.9"
+    */
+    const val version = "1.0.0"
+    const val pattern = "{" // }
+    object Inner { const val ignored = "1" }
+    const val after = "1.0.1"
+}
+EOF
+put "$target" Commented.kt <<'EOF'
+object Commented {
+    const val version = "1.0.0"
+    const val pattern = "{" // }
+    object Inner { const val ignored = "1" }
+    const val after = "1.0.0"
+}
+EOF
+
+# A file only one side has.
+object_file "$consumer" OnlyInConsumer 'const val version = "9.0.0"'
+object_file "$target" OnlyInConfig 'const val version = "1.0.0"'
+
+# --- (1) The merge. -------------------------------------------------------------------
+out="$work/out"
+err="$work/err"
+if bash "$merge" "$consumer" "$target" > "$out" 2> "$err"; then
+  pass "the merge exits 0"
+else
+  f-ail "the merge exited non-zero"; cat "$out" "$err" >&2
+fi
+
+# Asserts that `config`'s copy of the object `$1` now holds the line `$2`.
+holds() {
+  if grep -Fxq -- "$2" "$target/$1.kt"; then
+    pass "$1: $3"
+  else
+    f-ail "$1: $3 — expected the line '$2'"; cat "$target/$1.kt" >&2
+  fi
+}
+
+# Asserts that the stream `$1` has exactly `$3` lines that contain `$2`.
+said() {
+  local count
+  count="$(grep -cF -- "$2" "$1" || true)"
+  if [ "$count" -eq "$3" ]; then
+    pass "$(basename "$1") has $3 line(s) with '$2'"
+  else
+    f-ail "$(basename "$1") has $count line(s) with '$2', expected $3"; cat "$out" "$err" >&2
+  fi
+}
+
+v() { printf '    const val version = "%s"' "$1"; }
+
+holds ConsumerNewer   "$(v 2.0.0-SNAPSHOT.479)"  "the consumer's newer snapshot is kept"
+said "$out" "Kept the consumer's ConsumerNewer.version = 2.0.0-SNAPSHOT.479 (config has 2.0.0-SNAPSHOT.477)" 1
+holds ConfigNewer     "$(v 2.0.0-SNAPSHOT.480)"  "config's newer snapshot is taken"
+said "$out" "ConfigNewer" 0
+holds Same            "$(v 2.0.0-SNAPSHOT.480)"  "an equal pin stays"
+holds ConsumerNumeric "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.1000 is newer than SNAPSHOT.999"
+holds ConfigNumeric   "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.999 is older than SNAPSHOT.1000"
+
+holds Milestone       "$(v 2.0.0-M1)"            "a milestone is not replaced by a snapshot"
+said "$err" "WARNING: cannot order the consumer's Milestone.version = 2.0.0-M1 against config's 2.0.0-SNAPSHOT.477" 1
+holds BackToSnapshots "$(v 2.0.0-SNAPSHOT.479)"  "a snapshot is not replaced by a milestone"
+said "$err" "BackToSnapshots.version = 2.0.0-SNAPSHOT.479 against config's 2.0.0-M1" 1
+holds ProtoTap        "$(v 2.0.0-M1)"            "a milestone of a later release is newer"
+said "$out" "Kept the consumer's ProtoTap.version = 2.0.0-M1 (config has 0.17.5)" 1
+holds OlderRelease    "$(v 2.0.0-SNAPSHOT.10)"   "a snapshot of a later release is newer"
+holds CandidateInConfig "$(v 2.0.0-RC1)"         "a release candidate is newer than a milestone"
+holds CandidateInConsumer "$(v 2.0.0-RC1)"       "a release candidate in the consumer is kept"
+holds MilestoneNumber "$(v 2.0.0-M10)"           "M10 is newer than M9"
+holds ReleaseInConfig "$(v 2.0.0)"               "a release is newer than its release candidate"
+holds ReleaseInConsumer "$(v 2.0.0)"             "a release is newer than its snapshots"
+
+holds Unreadable      "$(v 2.0.0-local)"         "a value that reads as no version is kept"
+said "$err" "WARNING: cannot read the consumer's Unreadable.version = '2.0.0-local'" 1
+holds Template        "$(v "\$customVersion")"   "a template value is kept"
+said "$err" "Template.version" 1
+
+if cmp -s "$work/Base-expected.kt" "$target/Base.kt"; then
+  pass "Base: config's structure comes through with the consumer's newer pin"
+else
+  f-ail "Base: the merged file differs from the expected one"
+  diff "$work/Base-expected.kt" "$target/Base.kt" >&2 || true
+fi
+said "$out" "Base.newPin" 0
+
+holds ToolBase '    const val version = "2.0.0-SNAPSHOT.461"' "the outer pin takes config's newer value"
+holds ToolBase '        const val version = "2.0.0-SNAPSHOT.80"' "the nested pin keeps the consumer's"
+said "$out" "Kept the consumer's ToolBase.JavadocFilter.version = 2.0.0-SNAPSHOT.80" 1
+
+holds Compiler '    private const val fallbackVersion = "2.0.0-M1"' "a private pin is merged"
+holds Compiler '    internal val dogfoodingVersion: String = "2.0.0-SNAPSHOT.120"' \
+               "a typed pin is merged"
+holds Compiler '    override val docsVersion = "2.0.0-SNAPSHOT.120" // The docs.' \
+               "an overriding pin with a comment is merged"
+holds Compiler '    const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHOT.354"' \
+               "a coordinate is not a pin"
+
+holds Commented '    const val version = "1.0.0"' "a commented-out pin is not read"
+holds Commented '    const val after = "1.0.1"' "braces in strings and comments do not move the nesting"
+said "$out" "Kept the consumer's Commented.after = 1.0.1" 1
+said "$err" "Commented" 0
+
+if [ ! -e "$target/OnlyInConsumer.kt" ] \
+   && grep -Fq '"1.0.0"' "$target/OnlyInConfig.kt"; then
+  pass "a file only one side has is left alone"
+else
+  f-ail "a file only one side has was touched"
+fi
+
+# --- (2) A second run, as on the next pull, changes nothing. -----------------------------
+cp -R "$target" "$work/first"
+cp -R "$target/." "$consumer/"
+bash "$merge" "$consumer" "$target" > /dev/null 2>&1 || true
+if diff -r "$work/first" "$target" > /dev/null; then
+  pass "a second run changes nothing"
+else
+  f-ail "a second run changed the files"; diff -r "$work/first" "$target" >&2 || true
+fi
+
+# --- (3) Wrong arguments. ----------------------------------------------------------------
+if bash "$merge" "$consumer" > /dev/null 2>&1; then
+  f-ail "the script accepts a single argument"
+else
+  pass "the script rejects a single argument"
+fi
+
+# --- (4) The real `migrate` keeps the consumer's pins and stages them. ----------------
+project="$work/project"
+local_dir="buildSrc/src/main/kotlin/io/spine/dependency/local"
+git init -q "$project"
+git -C "$project" config user.email test@example.com
+git -C "$project" config user.name test
+fake_config="$project/config"
+for f in migrate .gitignore scripts/merge-local-pins.sh scripts/remove-retired-buildsrc.sh \
+         scripts/update-gitignore.sh scripts/migrate-publish-api-docs.sh; do
+  mkdir -p "$(dirname "$fake_config/$f")"
+  cp "$config_dir/$f" "$fake_config/$f"
+done
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fake_config/adopt-shared-agents"
+chmod +x "$fake_config/adopt-shared-agents"
+
+# shellcheck disable=SC2016  # `$group` and `$version` are Kotlin, not this shell.
+object_file "$fake_config/$local_dir" Validation \
+  'const val version = "2.0.0-SNAPSHOT.480"' \
+  'const val context = "$group:validation-context:$version"'
+object_file "$project/$local_dir" Validation 'const val version = "2.0.0-M1"'
+git -C "$project" add -A
+git -C "$project" commit -qm "A consumer at the milestone"
+
+( cd "$fake_config" && bash migrate ) > "$work/migrate.log" 2>&1 || true
+merged="$project/$local_dir/Validation.kt"
+if grep -Fxq '    const val version = "2.0.0-M1"' "$merged" \
+   && grep -Fq 'validation-context' "$merged"; then
+  pass "migrate keeps the consumer's pin and takes config's new artifact"
+else
+  f-ail "migrate did not merge the pins"; cat "$merged" "$work/migrate.log" >&2
+fi
+if grep -Fq "Validation.version = 2.0.0-M1" "$work/migrate.log"; then
+  pass "migrate reports the pin it kept"
+else
+  f-ail "migrate did not report the pin it kept"; cat "$work/migrate.log" >&2
+fi
+staged="$(git -C "$project" diff --cached -- "$local_dir/Validation.kt")"
+# shellcheck disable=SC2016  # As above.
+if printf '%s\n' "$staged" | grep -Fxq '+    const val context = "$group:validation-context:$version"' \
+   && ! printf '%s\n' "$staged" | grep -q '^[-+].*const val version'; then
+  pass "migrate stages config's changes and leaves the pin as it was"
+else
+  f-ail "migrate staged an unexpected change"; printf '%s\n' "$staged" >&2
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "Some checks failed." >&2
+  exit 1
+fi
+echo "All checks passed."

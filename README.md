@@ -43,6 +43,10 @@ The following files will be copied:
  * `.gitattributes` and `.gitignore` (created on first run if absent; `.gitignore` is overwritten on update).
  * `.github` — created on first run if absent. GitHub workflows from `.github-workflows/` are then merged into `.github/workflows/` on every update.
  * `buildSrc` — common build-time code, in Kotlin. `module.gradle.kts` in the consuming repo is preserved.
+   So are the versions of Spine's own artifacts pinned in `io/spine/dependency/local/*.kt` that are newer
+   than `config`'s, while the rest of those files comes from `config`: `pull` prints a line for each pin
+   it keeps, and warns when it cannot tell which version is newer, such as `2.0.0-M1` against
+   `2.0.0-SNAPSHOT.479`. See [`merge-local-pins.sh`](./scripts/merge-local-pins.sh).
  * `gradle/`, `gradlew`, `gradlew.bat` — the Gradle Wrapper.
  * `gradle.properties` — overwritten on update.
  * `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
