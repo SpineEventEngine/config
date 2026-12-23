@@ -27,8 +27,9 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 # along with the directory the copy has just overwritten. For each file present in
 # both, `config`'s copy is kept, structure and all: its artifacts, constants, KDoc, and
 # imports. Only the values of its pins may change. A pin is a `val` or `const val`, with
-# any modifiers, initialized on its own line with a string that reads as a version, such
-# as `version`, `versionForBuildScript`, `fallbackVersion`, or `dogfoodingVersion`.
+# an optional visibility modifier or `override`, whose name and value sit on one line, and
+# whose value is a string that reads as a version, such as `version`,
+# `versionForBuildScript`, `fallbackVersion`, or `dogfoodingVersion`.
 # A pin is matched to the consumer's by its name and the names of the objects or classes
 # that enclose it, so `ToolBase.version` and `ToolBase.JavadocFilter.version` are
 # distinct pins. Then:
@@ -40,8 +41,9 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 #   * a pin whose two values cannot be ordered keeps the consumer's value, and
 #     the script prints a warning saying so.
 #
-# Versions are ordered as `.agents/guidelines/version-policy.md` describes. The release
-# parts compare as numbers. Within one release, a snapshot `SNAPSHOT.N` compares by `N`,
+# Versions are ordered as `.agents/guidelines/version-policy.md` describes, except for
+# a milestone or release candidate against a snapshot (see below). The release parts
+# compare as numbers. Within one release, a snapshot `SNAPSHOT.N` compares by `N`,
 # a milestone `M<n>` and a release candidate `RC<n>` by `n`, a release candidate ranks
 # above every milestone, and the release itself above all of them.
 #
@@ -50,9 +52,8 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 # so `2.0.0-M1` is newer than `2.0.0-SNAPSHOT.478`; but the snapshot line resumes
 # after it, so `2.0.0-SNAPSHOT.479` is newer than `2.0.0-M1`. Where the cut happened
 # differs between repositories and is not written in either file. Taking `config`'s
-# value would roll back a consumer that has moved past the milestone, so such a pair
-# keeps the consumer's value with a warning, as does any value that reads as none of
-# the versions above.
+# value could roll the consumer back, so such a pair keeps the consumer's value with
+# a warning, as does any value that reads as none of the versions above.
 #
 # The script reads text and compiles nothing. A pin it cannot match to the consumer's
 # keeps `config`'s value, as every pin did before this script existed: one declared
@@ -77,14 +78,19 @@ trap 'rm -rf "$work"' EXIT
 # classes, then the name of the `val`; a `val` outside them is keyed as `FILE:NAME`.
 #
 # To follow the nesting, each line is scanned with its string and character literals
-# and comments removed, so a brace inside one is not counted. A declaration's name is
-# held until the next `{`, which opens its body.
+# and comments removed, so a brace inside one is not counted. A block comment and a raw
+# string (`"""`) may span lines, and a `val` inside either is not read. A declaration's
+# name is held until the next `{`, which opens its body.
 # shellcheck disable=SC2016  # The program is for `awk`, not this shell.
 read_pins='
 function code_of(line,    out, i, n, c, pair, quote) {
   out = ""; n = length(line); i = 1
   while (i <= n) {
     c = substr(line, i, 1); pair = substr(line, i, 2)
+    if (raw) {
+      if (substr(line, i, 3) == "\"\"\"") { raw = 0; i += 3 } else i++
+      continue
+    }
     if (comment > 0) {
       if (pair == "*/") { comment--; i += 2 }
       else if (pair == "/*") { comment++; i += 2 }
@@ -93,6 +99,7 @@ function code_of(line,    out, i, n, c, pair, quote) {
     }
     if (pair == "//") break
     if (pair == "/*") { comment++; i += 2; continue }
+    if (substr(line, i, 3) == "\"\"\"") { raw = 1; i += 3; continue }
     if (c == "\"" || c == "\047") {
       quote = c; i++
       while (i <= n) {
@@ -114,15 +121,17 @@ function path(    p, k) {
   return p
 }
 
-BEGIN { comment = 0; depth = 0; top = 0; pending = "" }
+BEGIN { comment = 0; raw = 0; depth = 0; top = 0; pending = "" }
 
 {
-  in_comment = comment > 0
-  code = code_of($0)
+  line = $0
+  sub(/\r$/, "", line)  # A checkout with CRLF line endings, as on Windows.
+  hidden = comment > 0 || raw
+  code = code_of(line)
 
-  if (!in_comment && $0 ~ /^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(:[ \t]*String[ \t]*)?=[ \t]*"[^"]*"[ \t]*(\/\/.*)?$/) {
-    name = $0; sub(/^.*val[ \t]+/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
-    value = $0; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
+  if (!hidden && line ~ /^[ \t]*((private|internal|public|protected|override|const)[ \t]+)*val[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(:[ \t]*String[ \t]*)?=[ \t]*"[^"]*"[ \t]*(\/\/.*)?$/) {
+    name = line; sub(/^.*val[ \t]+/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name)
+    value = line; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
     key = (top > 0) ? path() name : file ":" name
     printf "%s\t%d\t%s\n", key, NR, value
   }

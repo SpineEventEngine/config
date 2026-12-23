@@ -430,8 +430,14 @@ if [ "$IS_JVM" = "true" ]; then
     LOCAL_PINS="../buildSrc/src/main/kotlin/io/spine/dependency/local"
     PINS_TMP=""
     if [ -d "$LOCAL_PINS" ]; then
-      PINS_TMP=$(mktemp -d -t local-pins.XXXXXX)
-      cp -a "$LOCAL_PINS/." "$PINS_TMP/"
+      if ! PINS_TMP=$(mktemp -d -t local-pins.XXXXXX) || [ -z "$PINS_TMP" ]; then
+        PINS_TMP=""
+        echo "WARNING: could not save the pins in \`dependency/local\`;" \
+             "config's versions replace them; check them with \`git diff\`." >&2
+      elif ! cp -a "$LOCAL_PINS/." "$PINS_TMP/"; then
+        echo "WARNING: could not save every pin in \`dependency/local\`;" \
+             "check its versions with \`git diff\`." >&2
+      fi
     fi
 
     cp -R buildSrc ..
@@ -443,11 +449,12 @@ if [ "$IS_JVM" = "true" ]; then
       rm -f "$PRESERVE_TMP"
     fi
 
-    # Keep each pin in `local/` that the consumer had moved past `config`'s version.
-    # `config`'s copies bring everything else: new artifacts, renamed or removed
-    # constants, KDoc, imports. A pin the script keeps is reported on its own line.
-    # A failure is warned about, never fatal: a file it did not get to keeps
-    # `config`'s versions, as every file did before the script existed.
+    # Keep each pin in `local/` that the consumer had moved past `config`'s version,
+    # or that cannot be ordered against it. `config`'s copies bring everything else:
+    # new artifacts, renamed or removed constants, KDoc, imports. A pin the script
+    # keeps is reported on its own line. A failure is warned about, never fatal: a file
+    # the script did not get to keeps `config`'s versions, as every file did before
+    # the script existed.
     if [ -n "$PINS_TMP" ]; then
       echo "Keeping the consumer's newer pins in \`dependency/local\`"
       bash scripts/merge-local-pins.sh "$PINS_TMP" "$LOCAL_PINS" \

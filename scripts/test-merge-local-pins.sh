@@ -18,16 +18,17 @@ set -eo pipefail
 # in `buildSrc/src/main/kotlin/io/spine/dependency/local/` when `migrate` copies `config`'s
 # `buildSrc` over the consumer's.
 #
-# The script runs on pairs of fixture files: the consumer's copy as it was before the
-# copy, and `config`'s copy as the copy left it. The checks cover a newer pin in the
-# consumer and in `config`; snapshot numbers that compare as numbers; milestones, release
-# candidates, and releases; a milestone against a snapshot of its release, both ways;
-# values that read as no version; a pin only `config` has; nested objects; modifiers;
-# comments; strings that are not versions; `config`'s structural changes; a second run;
-# and the arguments. Then the real `migrate` runs against a fake `config` and must keep
-# the consumer's pins and stage them. That run follows `scripts/test-migrate-ide-files.sh`:
-# read its header for why `adopt-shared-agents` is stubbed and why
-# `cp: No such file or directory` noise in the captured log is expected.
+# The script runs on pairs of fixture files: the consumer's file as it was before
+# `migrate` copied `buildSrc`, and `config`'s file as that copy left it. The checks cover
+# a newer pin in the consumer and in `config`; snapshot numbers that compare as numbers;
+# milestones, release candidates, and releases; a milestone against a snapshot of its
+# release, both ways; values that read as no version; a pin only `config` has; nested
+# objects; modifiers; comments and raw strings; CRLF line endings; strings that are not
+# versions; `config`'s structural changes; a second run; every pin of `config`'s own
+# `local/` files; and the arguments. Then the real `migrate` runs against a fake `config`
+# and must keep the consumer's pins and stage `config`'s other changes. That run follows
+# `scripts/test-migrate-ide-files.sh`: read its header for why `adopt-shared-agents` is
+# stubbed and why `cp: No such file or directory` noise in the captured log is expected.
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 config_dir="$(cd "$script_dir/.." && pwd)"
@@ -183,7 +184,8 @@ object Compiler : Dependency() {
 }
 EOF
 
-# A commented-out pin, and braces in strings and comments, must not count.
+# A commented-out pin, and braces in strings and comments, must not count; neither
+# must a pin or a comment opener inside a raw string.
 put "$consumer" Commented.kt <<'EOF'
 object Commented {
     /*
@@ -193,6 +195,11 @@ object Commented {
     const val pattern = "{" // }
     object Inner { const val ignored = "1" }
     const val after = "1.0.1"
+    val banner = """
+        /* Not a comment.
+        const val version = "9.9.9"
+    """
+    const val last = "1.0.1"
 }
 EOF
 put "$target" Commented.kt <<'EOF'
@@ -201,8 +208,18 @@ object Commented {
     const val pattern = "{" // }
     object Inner { const val ignored = "1" }
     const val after = "1.0.0"
+    val banner = """
+        /* Not a comment.
+    """
+    const val last = "1.0.0"
 }
 EOF
+
+# A checkout with CRLF line endings, as on Windows.
+printf 'object Crlf {\r\n    const val version = "2.0.0-SNAPSHOT.479"\r\n}\r\n' \
+  | put "$consumer" Crlf.kt
+printf 'object Crlf {\r\n    const val version = "2.0.0-SNAPSHOT.477"\r\n}\r\n' \
+  | put "$target" Crlf.kt
 
 # A file only one side has.
 object_file "$consumer" OnlyInConsumer 'const val version = "9.0.0"'
@@ -240,7 +257,8 @@ said() {
 v() { printf '    const val version = "%s"' "$1"; }
 
 holds ConsumerNewer   "$(v 2.0.0-SNAPSHOT.479)"  "the consumer's newer snapshot is kept"
-said "$out" "Kept the consumer's ConsumerNewer.version = 2.0.0-SNAPSHOT.479 (config has 2.0.0-SNAPSHOT.477)" 1
+said "$out" \
+  "Kept the consumer's ConsumerNewer.version = 2.0.0-SNAPSHOT.479 (config has 2.0.0-SNAPSHOT.477)" 1
 holds ConfigNewer     "$(v 2.0.0-SNAPSHOT.480)"  "config's newer snapshot is taken"
 said "$out" "ConfigNewer" 0
 holds Same            "$(v 2.0.0-SNAPSHOT.480)"  "an equal pin stays"
@@ -248,7 +266,8 @@ holds ConsumerNumeric "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.1000 is newer than SN
 holds ConfigNumeric   "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.999 is older than SNAPSHOT.1000"
 
 holds Milestone       "$(v 2.0.0-M1)"            "a milestone is not replaced by a snapshot"
-said "$err" "WARNING: cannot order the consumer's Milestone.version = 2.0.0-M1 against config's 2.0.0-SNAPSHOT.477" 1
+said "$err" \
+  "WARNING: cannot order the consumer's Milestone.version = 2.0.0-M1 against config's 2.0.0-SNAPSHOT.477" 1
 holds BackToSnapshots "$(v 2.0.0-SNAPSHOT.479)"  "a snapshot is not replaced by a milestone"
 said "$err" "BackToSnapshots.version = 2.0.0-SNAPSHOT.479 against config's 2.0.0-M1" 1
 holds ProtoTap        "$(v 2.0.0-M1)"            "a milestone of a later release is newer"
@@ -273,8 +292,10 @@ else
 fi
 said "$out" "Base.newPin" 0
 
-holds ToolBase '    const val version = "2.0.0-SNAPSHOT.461"' "the outer pin takes config's newer value"
-holds ToolBase '        const val version = "2.0.0-SNAPSHOT.80"' "the nested pin keeps the consumer's"
+holds ToolBase '    const val version = "2.0.0-SNAPSHOT.461"' \
+               "the outer pin takes config's newer value"
+holds ToolBase '        const val version = "2.0.0-SNAPSHOT.80"' \
+               "the nested pin keeps the consumer's"
 said "$out" "Kept the consumer's ToolBase.JavadocFilter.version = 2.0.0-SNAPSHOT.80" 1
 
 holds Compiler '    private const val fallbackVersion = "2.0.0-M1"' "a private pin is merged"
@@ -286,9 +307,18 @@ holds Compiler '    const val oldRuntime = "io.spine:spine-runtime:2.0.0-SNAPSHO
                "a coordinate is not a pin"
 
 holds Commented '    const val version = "1.0.0"' "a commented-out pin is not read"
-holds Commented '    const val after = "1.0.1"' "braces in strings and comments do not move the nesting"
+holds Commented '    const val after = "1.0.1"' \
+                "braces in strings and comments do not move the nesting"
 said "$out" "Kept the consumer's Commented.after = 1.0.1" 1
+holds Commented '    const val last = "1.0.1"' "a raw string hides what it holds"
 said "$err" "Commented" 0
+
+if grep -Fxq -- "$(printf '    const val version = "2.0.0-SNAPSHOT.479"\r')" "$target/Crlf.kt" \
+   && [ "$(grep -c $'\r$' "$target/Crlf.kt")" -eq 3 ]; then
+  pass "Crlf: a pin in a file with CRLF line endings is merged, and the endings stay"
+else
+  f-ail "Crlf: the pin was not merged, or the line endings changed"; od -c "$target/Crlf.kt" >&2
+fi
 
 if [ ! -e "$target/OnlyInConsumer.kt" ] \
    && grep -Fq '"1.0.0"' "$target/OnlyInConfig.kt"; then
@@ -307,14 +337,35 @@ else
   f-ail "a second run changed the files"; diff -r "$work/first" "$target" >&2 || true
 fi
 
-# --- (3) Wrong arguments. ----------------------------------------------------------------
+# --- (3) Every pin of `config`'s own `local/` files is read. ------------------------------
+# The consumer raises each version a `val` is initialized with, by appending a digit to its
+# last number; the merge must keep every one of them, and so produce the consumer's files.
+real_local="$config_dir/buildSrc/src/main/kotlin/io/spine/dependency/local"
+cp -R "$real_local" "$work/real-consumer"
+cp -R "$real_local" "$work/real-target"
+sed -E -i.orig \
+  's/^([[:space:]]*((private|internal|public|protected|override|const)[[:space:]]+)*val [A-Za-z_][A-Za-z0-9_]*([[:space:]]*:[[:space:]]*String)?[[:space:]]*=[[:space:]]*"[0-9]+(\.[0-9]+)+(-SNAPSHOT\.[0-9]+)?)"/\19"/' \
+  "$work/real-consumer"/*.kt
+rm -f "$work/real-consumer"/*.orig
+raised="$(diff -r "$real_local" "$work/real-consumer" | grep -c '^>' || true)"
+bash "$merge" "$work/real-consumer" "$work/real-target" > "$out" 2> "$err" || true
+kept="$(grep -c "^  Kept the consumer's" "$out" || true)"
+if [ "$raised" -gt 10 ] && [ "$kept" -eq "$raised" ] && [ ! -s "$err" ] \
+   && diff -r "$work/real-consumer" "$work/real-target" > /dev/null; then
+  pass "every one of the $raised pins of config's own files is read and kept"
+else
+  f-ail "of $raised raised pins of config's own files, $kept were kept"
+  cat "$err" >&2; diff -r "$work/real-consumer" "$work/real-target" >&2 || true
+fi
+
+# --- (4) Wrong arguments. ----------------------------------------------------------------
 if bash "$merge" "$consumer" > /dev/null 2>&1; then
   f-ail "the script accepts a single argument"
 else
   pass "the script rejects a single argument"
 fi
 
-# --- (4) The real `migrate` keeps the consumer's pins and stages them. ----------------
+# --- (5) The real `migrate` keeps the consumer's pins and stages `config`'s changes. --
 project="$work/project"
 local_dir="buildSrc/src/main/kotlin/io/spine/dependency/local"
 git init -q "$project"
@@ -357,6 +408,22 @@ if printf '%s\n' "$staged" | grep -Fxq '+    const val context = "$group:validat
   pass "migrate stages config's changes and leaves the pin as it was"
 else
   f-ail "migrate staged an unexpected change"; printf '%s\n' "$staged" >&2
+fi
+
+# Without a temporary directory, `migrate` cannot save the pins: it must say so, and must
+# not copy them anywhere else. A stub `mktemp` fails for that directory alone: the one of
+# macOS ignores `TMPDIR` when given `-t`.
+real_mktemp="$(command -v mktemp)"
+mkdir -p "$work/stub-bin"
+printf '#!/usr/bin/env bash\ncase "$*" in *local-pins*) exit 1 ;; esac\nexec %q "$@"\n' \
+  "$real_mktemp" > "$work/stub-bin/mktemp"
+chmod +x "$work/stub-bin/mktemp"
+( cd "$fake_config" && PATH="$work/stub-bin:$PATH" bash migrate ) > "$work/migrate-2.log" 2>&1 \
+  || true
+if grep -Fq "WARNING: could not save the pins in \`dependency/local\`" "$work/migrate-2.log"; then
+  pass "migrate warns when it cannot save the pins"
+else
+  f-ail "migrate did not warn that it could not save the pins"; cat "$work/migrate-2.log" >&2
 fi
 
 if [ "$fail" -ne 0 ]; then
