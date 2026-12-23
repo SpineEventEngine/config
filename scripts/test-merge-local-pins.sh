@@ -79,7 +79,8 @@ pair Same            "2.0.0-SNAPSHOT.480"  "2.0.0-SNAPSHOT.480"
 pair ConsumerNumeric "2.0.0-SNAPSHOT.1000" "2.0.0-SNAPSHOT.999"
 pair ConfigNumeric   "2.0.0-SNAPSHOT.999"  "2.0.0-SNAPSHOT.1000"
 pair Milestone       "2.0.0-M1"            "2.0.0-SNAPSHOT.477"
-pair BackToSnapshots "2.0.0-SNAPSHOT.479"  "2.0.0-M1"
+pair MilestoneInConfig "2.0.0-SNAPSHOT.479" "2.0.0-M1"
+pair CandidateOverSnapshot "2.0.0-RC1"     "2.0.0-SNAPSHOT.900"
 pair ProtoTap        "2.0.0-M1"            "0.17.5"
 pair OlderRelease    "1.9.0"               "2.0.0-SNAPSHOT.10"
 pair CandidateInConfig "2.0.0-M1"          "2.0.0-RC1"
@@ -265,11 +266,11 @@ holds Same            "$(v 2.0.0-SNAPSHOT.480)"  "an equal pin stays"
 holds ConsumerNumeric "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.1000 is newer than SNAPSHOT.999"
 holds ConfigNumeric   "$(v 2.0.0-SNAPSHOT.1000)" "SNAPSHOT.999 is older than SNAPSHOT.1000"
 
-holds Milestone       "$(v 2.0.0-M1)"            "a milestone is not replaced by a snapshot"
-said "$err" \
-  "WARNING: cannot order the consumer's Milestone.version = 2.0.0-M1 against config's 2.0.0-SNAPSHOT.477" 1
-holds BackToSnapshots "$(v 2.0.0-SNAPSHOT.479)"  "a snapshot is not replaced by a milestone"
-said "$err" "BackToSnapshots.version = 2.0.0-SNAPSHOT.479 against config's 2.0.0-M1" 1
+holds Milestone       "$(v 2.0.0-M1)"            "a milestone is newer than a snapshot"
+said "$out" "Kept the consumer's Milestone.version = 2.0.0-M1 (config has 2.0.0-SNAPSHOT.477)" 1
+holds MilestoneInConfig "$(v 2.0.0-M1)"          "config's milestone is newer than any snapshot"
+said "$out" "MilestoneInConfig" 0
+holds CandidateOverSnapshot "$(v 2.0.0-RC1)"     "a release candidate is newer than a snapshot"
 holds ProtoTap        "$(v 2.0.0-M1)"            "a milestone of a later release is newer"
 said "$out" "Kept the consumer's ProtoTap.version = 2.0.0-M1 (config has 0.17.5)" 1
 holds OlderRelease    "$(v 2.0.0-SNAPSHOT.10)"   "a snapshot of a later release is newer"

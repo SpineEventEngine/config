@@ -450,7 +450,7 @@ if [ "$IS_JVM" = "true" ]; then
     fi
 
     # Keep each pin in `local/` that the consumer had moved past `config`'s version,
-    # or that cannot be ordered against it. `config`'s copies bring everything else:
+    # or whose value reads as no version. `config`'s copies bring everything else:
     # new artifacts, renamed or removed constants, KDoc, imports. A pin the script
     # keeps is reported on its own line. A failure is warned about, never fatal: a file
     # the script did not get to keeps `config`'s versions, as every file did before

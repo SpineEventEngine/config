@@ -38,22 +38,19 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 #   * a pin whose value in `config` is newer keeps `config`'s value;
 #   * a pin whose value in the consumer is newer keeps the consumer's value, and
 #     the script prints a line saying so;
-#   * a pin whose two values cannot be ordered keeps the consumer's value, and
-#     the script prints a warning saying so.
+#   * a pin whose two values cannot be ordered, because one of them reads as none of
+#     the versions below, keeps the consumer's value, and the script prints a warning
+#     saying so.
 #
-# Versions are ordered as `.agents/guidelines/version-policy.md` describes, except for
-# a milestone or release candidate against a snapshot (see below). The release parts
-# compare as numbers. Within one release, a snapshot `SNAPSHOT.N` compares by `N`,
-# a milestone `M<n>` and a release candidate `RC<n>` by `n`, a release candidate ranks
-# above every milestone, and the release itself above all of them.
+# Versions are ordered as `.agents/guidelines/version-policy.md` describes for leaving
+# the snapshot line. The release parts compare as numbers. Within one release,
+# a snapshot `SNAPSHOT.N` compares by `N`, and a milestone `M<n>` or a release candidate
+# `RC<n>` by `n`. A milestone ranks above every snapshot of its release, a release
+# candidate above every milestone, and the release itself above all of them.
 #
-# A milestone or a release candidate and a snapshot of the same release cannot be
-# ordered by their text alone. The milestone follows the snapshots it was cut from,
-# so `2.0.0-M1` is newer than `2.0.0-SNAPSHOT.478`; but the snapshot line resumes
-# after it, so `2.0.0-SNAPSHOT.479` is newer than `2.0.0-M1`. Where the cut happened
-# differs between repositories and is not written in either file. Taking `config`'s
-# value could roll the consumer back, so such a pair keeps the consumer's value with
-# a warning, as does any value that reads as none of the versions above.
+# The policy also lets the snapshot line resume after a milestone: `2.0.0-SNAPSHOT.479`
+# may follow `2.0.0-M1`. Here, such a snapshot still ranks below the milestone, so
+# a consumer on it takes the milestone if that is what `config` records.
 #
 # The script reads text and compiles nothing. A pin it cannot match to the consumer's
 # keeps `config`'s value, as every pin did before this script existed: one declared
@@ -204,9 +201,8 @@ compare_releases() {
 }
 
 # Tells which of `config`'s value `$1` and the consumer's value `$2` is newer.
-# Prints `config`, `consumer`, `same`, `unreadable` when either reads as no version
-# this script orders, or `unordered` for a milestone or release candidate against
-# a snapshot of the same release.
+# Prints `config`, `consumer`, `same`, or `unreadable` when either reads as no version
+# this script orders.
 newer() {
   local release rank number
   local config_release config_rank config_number by_release
@@ -216,10 +212,6 @@ newer() {
   by_release="$(compare_releases "$config_release" "$release")"
   if ((by_release > 0)); then echo config; return; fi
   if ((by_release < 0)); then echo consumer; return; fi
-  if (( (config_rank == 0 && (rank == 1 || rank == 2)) \
-        || (rank == 0 && (config_rank == 1 || config_rank == 2)) )); then
-    echo unordered; return
-  fi
   if ((config_rank > rank)); then echo config; return; fi
   if ((config_rank < rank)); then echo consumer; return; fi
   if ((10#$config_number > 10#$number)); then echo config; return; fi
@@ -285,10 +277,6 @@ for target in "$target_dir"/*.kt; do
         continue ;;
       consumer)
         echo "  Kept the consumer's $key = $theirs (config has $value)" ;;
-      unordered)
-        echo "  WARNING: cannot order the consumer's $key = $theirs against config's $value:" \
-             "a milestone or release candidate is newer only than the snapshots before it;" \
-             "kept the consumer's." >&2 ;;
       *)
         echo "  WARNING: cannot read the consumer's $key = '$theirs' or config's '$value'" \
              "as a version; kept the consumer's." >&2 ;;
