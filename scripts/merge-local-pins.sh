@@ -70,9 +70,11 @@ target_dir="$2"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# Prints `KEY<TAB>LINE<TAB>VALUE` for every `val` that a line initializes with a string
-# literal, outside comments. `KEY` is the dotted names of the enclosing objects and
-# classes, then the name of the `val`; a `val` outside them is keyed as `FILE:NAME`.
+# Prints `KEY<TAB>LINE<TAB>COLUMN<TAB>VALUE` for every `val` that a line initializes with
+# a string literal, outside comments. `KEY` is the dotted names of the enclosing objects
+# and classes, then the name of the `val`; a `val` outside them is keyed as `FILE:NAME`.
+# `COLUMN` is where the literal opens, so a comment that quotes the same value is never
+# taken for it.
 #
 # One scan of each line yields two readings. A declaration is read from the line with
 # its comments removed, so a comment before or after it does not hide it. The nesting
@@ -82,10 +84,10 @@ trap 'rm -rf "$work"' EXIT
 # until the next `{`, which opens its body.
 # shellcheck disable=SC2016  # The program is for `awk`, not this shell.
 read_pins='
-# Returns the code of `line` without literals and comments, and sets `text` to the line
-# without comments.
+# Returns the code of `line` without literals and comments, sets `text` to the line
+# without comments, and `opens` to the column of its first string literal, or 0.
 function code_of(line,    out, i, n, c, pair, quote, start) {
-  out = ""; text = ""; n = length(line); i = 1
+  out = ""; text = ""; opens = 0; n = length(line); i = 1
   while (i <= n) {
     c = substr(line, i, 1); pair = substr(line, i, 2)
     if (raw) {
@@ -110,6 +112,7 @@ function code_of(line,    out, i, n, c, pair, quote, start) {
         if (c == quote) break
       }
       text = text substr(line, start, i - start)
+      if (quote == "\"" && opens == 0) opens = start
       continue
     }
     out = out c; text = text c; i++
@@ -138,7 +141,7 @@ BEGIN { comment = 0; raw = 0; depth = 0; top = 0; pending = "" }
     sub(/[^A-Za-z0-9_].*$/, "", name)
     value = text; sub(/^[^"]*"/, "", value); sub(/".*$/, "", value)
     key = (top > 0) ? path() name : file ":" name
-    printf "%s\t%d\t%s\n", key, NR, value
+    printf "%s\t%d\t%d\t%s\n", key, NR, opens, value
   }
 
   if (code ~ /(^|[^A-Za-z0-9_])companion[ \t]+object([ \t]*[:{]|[ \t]*$)/) {
@@ -234,21 +237,27 @@ count_key() {
   awk -F'\t' -v key="$1" '$1 == key { n++ } END { print n + 0 }' "$2"
 }
 
-# Replaces, on the lines the edit list `$2` names, the string literal holding `config`'s
+# Replaces, at the places the edit list `$2` names, the string literal holding `config`'s
 # value with one holding the consumer's, then overwrites the file `$1` with the result.
-# Each edit is `LINE<TAB>CONFIG_VALUE<TAB>CONSUMER_VALUE`.
+# Each edit is `LINE<TAB>COLUMN<TAB>CONFIG_VALUE<TAB>CONSUMER_VALUE`. A literal not found
+# where its edit says is left alone, with a warning.
 apply_edits() {
-  awk -v edits="$2" '
+  awk -v edits="$2" -v file="$(basename "$1")" '
     BEGIN {
       while ((getline edit < edits) > 0) {
         split(edit, field, "\t")
-        from[field[1]] = "\"" field[2] "\""
-        to[field[1]] = "\"" field[3] "\""
+        at[field[1]] = field[2] + 0
+        from[field[1]] = "\"" field[3] "\""
+        to[field[1]] = "\"" field[4] "\""
       }
     }
     (FNR in from) {
-      at = index($0, from[FNR])
-      if (at > 0) $0 = substr($0, 1, at - 1) to[FNR] substr($0, at + length(from[FNR]))
+      if (substr($0, at[FNR], length(from[FNR])) == from[FNR]) {
+        $0 = substr($0, 1, at[FNR] - 1) to[FNR] substr($0, at[FNR] + length(from[FNR]))
+      } else {
+        print "  WARNING: could not find " from[FNR] " on line " FNR " of " file \
+              "; kept config'"'"'s value." | "cat 1>&2"
+      }
     }
     { print }
   ' "$1" > "$work/merged"
@@ -266,7 +275,7 @@ for target in "$target_dir"/*.kt; do
   awk -F'\t' 'count[$1]++ == 1 { print $1 }' "$work/config.tsv" > "$work/config-twice.txt"
   : > "$work/edits.tsv"
 
-  while IFS=$'\t' read -r key line value; do
+  while IFS=$'\t' read -r key line column value; do
     looks_like_version "$value" || continue
     case "$(count_key "$key" "$work/consumer.tsv")" in
       0) continue ;;
@@ -280,7 +289,7 @@ for target in "$target_dir"/*.kt; do
            "kept config's $value." >&2
       continue
     fi
-    theirs="$(awk -F'\t' -v key="$key" '$1 == key { print $3; exit }' "$work/consumer.tsv")"
+    theirs="$(awk -F'\t' -v key="$key" '$1 == key { print $4; exit }' "$work/consumer.tsv")"
     [ "$theirs" = "$value" ] && continue
     case "$(newer "$value" "$theirs")" in
       config | same)
@@ -291,7 +300,7 @@ for target in "$target_dir"/*.kt; do
         echo "  WARNING: cannot read the consumer's $key = '$theirs' or config's '$value'" \
              "as a version; kept the consumer's." >&2 ;;
     esac
-    printf '%s\t%s\t%s\n' "$line" "$value" "$theirs" >> "$work/edits.tsv"
+    printf '%s\t%s\t%s\t%s\n' "$line" "$column" "$value" "$theirs" >> "$work/edits.tsv"
   done < "$work/config.tsv"
 
   if [ -s "$work/edits.tsv" ]; then

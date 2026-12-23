@@ -203,6 +203,18 @@ object BlockComment {
 }
 EOF
 
+# A comment before a pin that quotes config's value; only the pin's literal is replaced.
+put "$consumer" QuotedComment.kt <<'EOF'
+object QuotedComment {
+    const val version = "2.0.0-M2"
+}
+EOF
+put "$target" QuotedComment.kt <<'EOF'
+object QuotedComment {
+    /* Previously "2.0.0-M1". */ const val version = "2.0.0-M1"
+}
+EOF
+
 # A trailing comment that names another `val`, and a name that ends with `val`.
 put "$consumer" Trailing.kt <<'EOF'
 object Trailing {
@@ -324,6 +336,9 @@ holds BlockComment '    const val other = "2.0.0-SNAPSHOT.479" /* The pin. */' \
                    "a block comment after config's pin"
 holds BlockComment '    const val after = "1.0.1"' "a pin after a block comment closes"
 said "$out" "Kept the consumer's BlockComment." 3
+holds QuotedComment '    /* Previously "2.0.0-M1". */ const val version = "2.0.0-M2"' \
+                    "the pin is replaced, not a comment that quotes its value"
+said "$err" "could not find" 0
 
 if cmp -s "$work/Base-expected.kt" "$target/Base.kt"; then
   pass "Base: config's structure comes through with the consumer's newer pin"
