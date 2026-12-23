@@ -387,12 +387,13 @@ fi
 
 # --- (3) Every pin of `config`'s own `local/` files is read. ------------------------------
 # The consumer raises each version a `val` is initialized with, by appending a digit to its
-# last number; the merge must keep every one of them, and so produce the consumer's files.
+# last number (`SNAPSHOT.477` to `SNAPSHOT.4779`, `M1` to `M19`); the merge must keep every
+# one of them, and so produce the consumer's files.
 real_local="$config_dir/buildSrc/src/main/kotlin/io/spine/dependency/local"
 cp -R "$real_local" "$work/real-consumer"
 cp -R "$real_local" "$work/real-target"
 sed -E -i.orig \
-  's/^([[:space:]]*((private|internal|public|protected|override|const)[[:space:]]+)*val [A-Za-z_][A-Za-z0-9_]*([[:space:]]*:[[:space:]]*String)?[[:space:]]*=[[:space:]]*"[0-9]+(\.[0-9]+)+(-SNAPSHOT\.[0-9]+)?)"/\19"/' \
+  's/^([[:space:]]*((private|internal|public|protected|override|const)[[:space:]]+)*val [A-Za-z_][A-Za-z0-9_]*([[:space:]]*:[[:space:]]*String)?[[:space:]]*=[[:space:]]*"[0-9]+(\.[0-9]+)+(-SNAPSHOT\.[0-9]+|-M[0-9]+|-RC[0-9]+)?)"/\19"/' \
   "$work/real-consumer"/*.kt
 rm -f "$work/real-consumer"/*.orig
 raised="$(diff -r "$real_local" "$work/real-consumer" | grep -c '^>' || true)"
