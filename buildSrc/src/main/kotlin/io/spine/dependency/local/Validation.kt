@@ -19,11 +19,11 @@ package io.spine.dependency.local
  *
  * The SDK is developed in two repositories, which are versioned independently:
  *
- *  * [`validation-compiler`](https://github.com/SpineEventEngine/validation-compiler/) —
- *    the Validation compiler, which generates the validation code. See [version].
- *
  *  * [`validation-runtime`](https://github.com/SpineEventEngine/validation-runtime/) —
  *    the library used by the generated code. See [runtimeVersion].
+ *
+ *  * [`validation-compiler`](https://github.com/SpineEventEngine/validation-compiler/) —
+ *    the Validation compiler, which generates the validation code. See [compilerVersion].
  */
 @Suppress(
     "ConstPropertyName" /* We use a custom convention for artifact properties. */,
@@ -31,23 +31,31 @@ package io.spine.dependency.local
 )
 object Validation {
     /**
+     * The version of the Validation [runtime] library.
+     */
+    const val runtimeVersion = "2.0.0-M2-SNAPSHOT.001"
+
+    /**
      * The version of the Validation compiler artifacts.
      *
      * These are the artifacts of the [group] declared by this object.
      * The runtime library has its own version, [runtimeVersion].
      */
-    const val version = "2.0.0-M1"
+    const val compilerVersion = "2.0.0-M1"
 
     /**
-     * The version of the Validation [runtime] library.
+     * The version of the Validation compiler artifacts.
+     *
+     * @deprecated Use [compilerVersion] instead.
      */
-    const val runtimeVersion = "2.0.0-M2-SNAPSHOT.001"
+    @Deprecated("Use `compilerVersion` instead.", ReplaceWith("compilerVersion"))
+    const val version = compilerVersion
 
     const val group = Spine.toolsGroup
     private const val prefix = "validation"
 
     const val gradlePluginModule = "$group:$prefix-gradle-plugin"
-    const val gradlePluginLib = "$gradlePluginModule:$version"
+    const val gradlePluginLib = "$gradlePluginModule:$compilerVersion"
 
     /**
      * The Maven module of the Validation runtime library.
@@ -86,13 +94,13 @@ object Validation {
     const val oldRuntime = "io.spine.validation:spine-validation-java-runtime:2.0.0-SNAPSHOT.354"
 
     const val javaModule = "$group:$prefix-java"
-    const val java = "$javaModule:$version"
+    const val java = "$javaModule:$compilerVersion"
     const val javaBundleModule = "$group:$prefix-java-bundle"
 
     /** Obtains the artifact for the `java-bundle` artifact of the given version. */
     fun javaBundle(version: String) = "$javaBundleModule:$version"
 
-    val javaBundle = javaBundle(version)
+    val javaBundle = javaBundle(compilerVersion)
 
-    const val context = "$group:$prefix-context:$version"
+    const val context = "$group:$prefix-context:$compilerVersion"
 }
