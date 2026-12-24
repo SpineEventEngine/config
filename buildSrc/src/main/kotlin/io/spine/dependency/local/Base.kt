@@ -31,15 +31,31 @@ object Base {
     const val libModule = "$prefix-base"
     const val lib = "$group:$libModule:$version"
     const val libForBuildScript = "$group:$libModule:$versionForBuildScript"
-    const val annotations = "$group:$prefix-annotations:$version"
 
     /**
-     * The same artifact as [annotations], but of [versionForBuildScript].
+     * The Spine Annotations library, which now has its own dependency object.
      *
-     * Use this constant to force the version in a `buildscript` block.
-     * For the dependencies of a project, use [annotations].
+     * @deprecated Use [Annotations.lib] instead.
      */
-    const val annotationsForBuildScript = "$group:$prefix-annotations:$versionForBuildScript"
+    @Deprecated(
+        "Use `Annotations.lib` instead.",
+        ReplaceWith("Annotations.lib", "io.spine.dependency.local.Annotations"),
+    )
+    const val annotations = Annotations.lib
+
+    /**
+     * The Spine Annotations library of the version for build scripts.
+     *
+     * @deprecated Use [Annotations.libForBuildScript] instead.
+     */
+    @Deprecated(
+        "Use `Annotations.libForBuildScript` instead.",
+        ReplaceWith(
+            "Annotations.libForBuildScript",
+            "io.spine.dependency.local.Annotations"
+        ),
+    )
+    const val annotationsForBuildScript = Annotations.libForBuildScript
 
     const val environment = "$group:$prefix-environment:$version"
     const val format = "$group:$prefix-format:$version"
