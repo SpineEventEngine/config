@@ -155,6 +155,20 @@ The API documentation is published apart from the artifacts, by the distributed
 [`publish-api-docs.yml`](.github-workflows/publish-api-docs.yml). It is a workflow of its own,
 not a caller of one hosted here, since nothing it publishes is attested.
 
+### Skipping the coverage upload in a single repository
+
+The distributed [`build-on-ubuntu.yml`](.github-workflows/build-on-ubuntu.yml) uploads a coverage
+report to Codecov. A repository that does not measure coverage, such as one that holds only
+annotation types, opts out by setting the GitHub Actions repository variable `SKIP_COVERAGE`
+to `true`:
+
+```bash
+gh variable set SKIP_COVERAGE --body true --repo SpineEventEngine/<repository>
+```
+
+The build and the tests still run; only the upload is skipped. While the variable is not set,
+or has any other value, the report is uploaded as usual.
+
 ### Replacing a distributed workflow in a single repository
 
 Occasionally a repository needs a CI workflow that diverges from the uniform one

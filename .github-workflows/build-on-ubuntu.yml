@@ -106,8 +106,13 @@ jobs:
       # (and to the upload step's `with.token`) keeps PR-authored code in
       # `./gradlew build` from ever seeing the secret. The `secrets` context is
       # not available in a step `if:`, so the upload gates on this output.
+      #
+      # A repository that does not measure coverage opts out of this step and
+      # the upload by setting its GitHub Actions variable `SKIP_COVERAGE` to
+      # `true`. While the variable is not set, both steps work as described.
       - name: Detect Codecov token
         id: codecov
+        if: vars.SKIP_COVERAGE != 'true'
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
         run: |
@@ -117,7 +122,8 @@ jobs:
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # On `push` (master) always upload — these runs are the only source of
+      # Skipped when `SKIP_COVERAGE` is `true`; see the step above. Otherwise,
+      # on `push` (master) always upload — these runs are the only source of
       # the `target: auto` baseline, so an absent token there is a
       # misconfiguration that should fail loudly rather than silently stop
       # refreshing coverage. On `pull_request`, skip when the token is absent:
@@ -125,7 +131,9 @@ jobs:
       # would otherwise redden a healthy PR (coverage gating is meaningless
       # there anyway).
       - name: Upload code coverage report
-        if: steps.codecov.outputs.available == 'true' || github.event_name == 'push'
+        if: >-
+          vars.SKIP_COVERAGE != 'true' &&
+          (steps.codecov.outputs.available == 'true' || github.event_name == 'push')
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
