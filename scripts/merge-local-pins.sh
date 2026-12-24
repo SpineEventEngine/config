@@ -47,6 +47,8 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 # a snapshot `SNAPSHOT.N` compares by `N`, and a milestone `M<n>` or a release candidate
 # `RC<n>` by `n`. A milestone ranks above every snapshot of its release, a release
 # candidate above every milestone, and the release itself above all of them.
+# A snapshot of a milestone or of a release candidate, such as `M2-SNAPSHOT.001`, ranks
+# right below it, and above everything that precedes it: `M1` < `M2-SNAPSHOT.001` < `M2`.
 #
 # The policy also lets the snapshot line resume after a milestone: `2.0.0-SNAPSHOT.479`
 # may follow `2.0.0-M1`. Here, such a snapshot still ranks below the milestone, so
@@ -173,23 +175,25 @@ looks_like_version() {
   [[ $1 =~ $version_re ]]
 }
 
-# Sets `release`, `rank`, and `number` from the version `$1`, or fails if it is none
-# of those this script orders. The rank of a snapshot is 0, of a milestone 1, of
-# a release candidate 2, and of a release 3.
+# Sets `release`, `rank`, `number`, and `snapshot` from the version `$1`, or fails if it is
+# none of those this script orders. The rank of a snapshot is 0, of a milestone 1, of
+# a release candidate 2, and of a release 3. `snapshot` is the number of the snapshot
+# of a milestone or of a release candidate, and is empty for any other version.
 parse_version() {
   local version="$1"
   local release_re='^([0-9]+(\.[0-9]+)*)$'
   local snapshot_re='^([0-9]+(\.[0-9]+)*)-SNAPSHOT\.([0-9]+)$'
-  local milestone_re='^([0-9]+(\.[0-9]+)*)-M([0-9]+)$'
-  local candidate_re='^([0-9]+(\.[0-9]+)*)-RC([0-9]+)$'
+  local milestone_re='^([0-9]+(\.[0-9]+)*)-M([0-9]+)(-SNAPSHOT\.([0-9]+))?$'
+  local candidate_re='^([0-9]+(\.[0-9]+)*)-RC([0-9]+)(-SNAPSHOT\.([0-9]+))?$'
+  snapshot=""
   if [[ $version =~ $release_re ]]; then
     rank=3; number=0
   elif [[ $version =~ $snapshot_re ]]; then
     rank=0; number="${BASH_REMATCH[3]}"
   elif [[ $version =~ $milestone_re ]]; then
-    rank=1; number="${BASH_REMATCH[3]}"
+    rank=1; number="${BASH_REMATCH[3]}"; snapshot="${BASH_REMATCH[5]:-}"
   elif [[ $version =~ $candidate_re ]]; then
-    rank=2; number="${BASH_REMATCH[3]}"
+    rank=2; number="${BASH_REMATCH[3]}"; snapshot="${BASH_REMATCH[5]:-}"
   else
     return 1
   fi
@@ -217,10 +221,11 @@ compare_releases() {
 # Prints `config`, `consumer`, `same`, or `unreadable` when either reads as no version
 # this script orders.
 newer() {
-  local release rank number
-  local config_release config_rank config_number by_release
+  local release rank number snapshot
+  local config_release config_rank config_number config_snapshot by_release
   parse_version "$1" || { echo unreadable; return; }
   config_release="$release"; config_rank="$rank"; config_number="$number"
+  config_snapshot="$snapshot"
   parse_version "$2" || { echo unreadable; return; }
   by_release="$(compare_releases "$config_release" "$release")"
   if ((by_release > 0)); then echo config; return; fi
@@ -229,6 +234,12 @@ newer() {
   if ((config_rank < rank)); then echo consumer; return; fi
   if ((10#$config_number > 10#$number)); then echo config; return; fi
   if ((10#$config_number < 10#$number)); then echo consumer; return; fi
+  # The same milestone or release candidate: it is newer than its own snapshots.
+  if [ "$config_snapshot" = "$snapshot" ]; then echo same; return; fi
+  if [ -z "$config_snapshot" ]; then echo config; return; fi
+  if [ -z "$snapshot" ]; then echo consumer; return; fi
+  if ((10#$config_snapshot > 10#$snapshot)); then echo config; return; fi
+  if ((10#$config_snapshot < 10#$snapshot)); then echo consumer; return; fi
   echo same
 }
 

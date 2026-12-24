@@ -88,6 +88,14 @@ pair CandidateInConsumer "2.0.0-RC1"       "2.0.0-M2"
 pair MilestoneNumber "2.0.0-M10"           "2.0.0-M9"
 pair ReleaseInConfig "2.0.0-RC1"           "2.0.0"
 pair ReleaseInConsumer "2.0.0"             "2.0.0-SNAPSHOT.500"
+pair NextSnapshotInConfig "2.0.0-M1"       "2.0.0-M2-SNAPSHOT.001"
+pair NextSnapshotInConsumer "2.0.0-M2-SNAPSHOT.001" "2.0.0-M1"
+pair NextOverPlainSnapshot "2.0.0-SNAPSHOT.479" "2.0.0-M1-SNAPSHOT.001"
+pair NextConfigNewer "2.0.0-M2-SNAPSHOT.009" "2.0.0-M2-SNAPSHOT.010"
+pair NextConsumerNewer "2.0.0-M2-SNAPSHOT.010" "2.0.0-M2-SNAPSHOT.009"
+pair OwnMilestoneInConfig "2.0.0-M2-SNAPSHOT.002" "2.0.0-M2"
+pair OwnMilestoneInConsumer "2.0.0-M2"     "2.0.0-M2-SNAPSHOT.002"
+pair CandidateSnapshot "2.0.0-RC1-SNAPSHOT.001" "2.0.0-M9"
 pair Unreadable      "2.0.0-local"         "2.0.0-SNAPSHOT.480"
 pair Template        "\$customVersion"     "2.0.0-SNAPSHOT.480"
 pair BuildMetadata   "2.0.0-SNAPSHOT.5"    "2.0.0+build.1"
@@ -323,6 +331,20 @@ holds CandidateInConsumer "$(v 2.0.0-RC1)"       "a release candidate in the con
 holds MilestoneNumber "$(v 2.0.0-M10)"           "M10 is newer than M9"
 holds ReleaseInConfig "$(v 2.0.0)"               "a release is newer than its release candidate"
 holds ReleaseInConsumer "$(v 2.0.0)"             "a release is newer than its snapshots"
+holds NextSnapshotInConfig "$(v 2.0.0-M2-SNAPSHOT.001)" "M2-SNAPSHOT.001 is newer than M1"
+holds NextSnapshotInConsumer "$(v 2.0.0-M2-SNAPSHOT.001)" "M2-SNAPSHOT.001 is kept over M1"
+holds NextOverPlainSnapshot "$(v 2.0.0-M1-SNAPSHOT.001)" \
+                              "a milestone's snapshot is newer than a plain one"
+holds NextConfigNewer "$(v 2.0.0-M2-SNAPSHOT.010)" "M2-SNAPSHOT.009 is older than M2-SNAPSHOT.010"
+holds NextConsumerNewer "$(v 2.0.0-M2-SNAPSHOT.010)" \
+                              "M2-SNAPSHOT.010 is kept over M2-SNAPSHOT.009"
+holds OwnMilestoneInConfig "$(v 2.0.0-M2)"       "a milestone is newer than its own snapshots"
+holds OwnMilestoneInConsumer "$(v 2.0.0-M2)"     "a milestone is kept over its own snapshots"
+holds CandidateSnapshot "$(v 2.0.0-RC1-SNAPSHOT.001)" \
+                              "a release candidate's snapshot is newer than a milestone"
+said "$err" "Next" 0
+said "$err" "OwnMilestone" 0
+said "$err" "CandidateSnapshot" 0
 
 holds Unreadable      "$(v 2.0.0-local)"         "a value that reads as no version is kept"
 said "$err" "WARNING: cannot read the consumer's Unreadable.version = '2.0.0-local'" 1
@@ -408,7 +430,7 @@ real_local="$config_dir/buildSrc/src/main/kotlin/io/spine/dependency/local"
 cp -R "$real_local" "$work/real-consumer"
 cp -R "$real_local" "$work/real-target"
 sed -E -i.orig \
-  's/^([[:space:]]*((private|internal|public|protected|override|const)[[:space:]]+)*val [A-Za-z_][A-Za-z0-9_]*([[:space:]]*:[[:space:]]*String)?[[:space:]]*=[[:space:]]*"[0-9]+(\.[0-9]+)+(-SNAPSHOT\.[0-9]+|-M[0-9]+|-RC[0-9]+)?)"/\19"/' \
+  's/^([[:space:]]*((private|internal|public|protected|override|const)[[:space:]]+)*val [A-Za-z_][A-Za-z0-9_]*([[:space:]]*:[[:space:]]*String)?[[:space:]]*=[[:space:]]*"[0-9]+(\.[0-9]+)+(-(M|RC)[0-9]+)?(-SNAPSHOT\.[0-9]+)?)"/\19"/' \
   "$work/real-consumer"/*.kt
 rm -f "$work/real-consumer"/*.orig
 raised="$(diff -r "$real_local" "$work/real-consumer" | grep -c '^>' || true)"
