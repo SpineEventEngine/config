@@ -45,7 +45,7 @@ export LC_ALL=C   # One reading of `[A-Za-z]` and of the bytes `awk` scans.
 # Versions are ordered as `.agents/guidelines/version-policy.md` describes for leaving
 # the snapshot line. The release parts compare as numbers. Within one release,
 # a snapshot `SNAPSHOT.N` compares by `N`, and a milestone `M<n>` or a release candidate
-# `RC<n>` by `n`. A milestone ranks above every snapshot of its release, a release
+# `RC<n>` by `n`. A milestone ranks above every `SNAPSHOT.N` of its release, a release
 # candidate above every milestone, and the release itself above all of them.
 # A snapshot of a milestone or of a release candidate, such as `M2-SNAPSHOT.001`, ranks
 # right below it, and above everything that precedes it: `M1` < `M2-SNAPSHOT.001` < `M2`.
