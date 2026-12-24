@@ -19,8 +19,8 @@ package io.spine.dependency.local
  *
  * The SDK is developed in two repositories, which are versioned independently:
  *
- *  * [`validation`](https://github.com/SpineEventEngine/validation/) — the Validation
- *    compiler, which generates the validation code. See [version].
+ *  * [`validation-compiler`](https://github.com/SpineEventEngine/validation-compiler/) —
+ *    the Validation compiler, which generates the validation code. See [version].
  *
  *  * [`validation-runtime`](https://github.com/SpineEventEngine/validation-runtime/) —
  *    the library used by the generated code. See [runtimeVersion].
